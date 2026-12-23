@@ -77,6 +77,42 @@ const normalizeBill = bill => {
   }
 }
 
+const toOptionalNumber = value => {
+  if (value === null || value === undefined || value === '') return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+const investmentPayload = investment => {
+  // Parcial por natureza: só envia as chaves presentes (update não sobrescreve).
+  const payload = {}
+
+  if (investment.name !== undefined) payload.name = investment.name
+  if (investment.type !== undefined) payload.type = investment.type
+  if (investment.institution !== undefined) payload.institution = investment.institution || ''
+  if (investment.notes !== undefined) payload.notes = investment.notes || null
+  if (investment.ticker !== undefined) payload.ticker = investment.ticker || null
+  if (investment.cdiPercent !== undefined) payload.cdiPercent = toOptionalNumber(investment.cdiPercent)
+  if (investment.quantity !== undefined) payload.quantity = toOptionalNumber(investment.quantity)
+  if (investment.currentPrice !== undefined) payload.currentPrice = toOptionalNumber(investment.currentPrice)
+  if (investment.fixedIncomeType !== undefined) payload.fixedIncomeType = investment.fixedIncomeType || null
+  if (investment.indexer !== undefined) payload.indexer = investment.indexer || null
+  if (investment.rate !== undefined) payload.rate = toOptionalNumber(investment.rate)
+  if (investment.remuneration !== undefined) payload.remuneration = investment.remuneration || null
+  if (investment.liquidity !== undefined) payload.liquidity = investment.liquidity || null
+  if (investment.maturityDate !== undefined) {
+    payload.maturityDate = investment.maturityDate ? dateOnly(investment.maturityDate) : null
+  }
+
+  // amount/date são campos legados opcionais: não envie null (o backend rejeita).
+  if (investment.amount !== undefined && investment.amount !== null && investment.amount !== '') {
+    payload.amount = Number(investment.amount)
+  }
+  if (investment.date) payload.date = dateOnly(investment.date)
+
+  return payload
+}
+
 const transactionPayload = transaction => ({
   description: transaction.description,
   amount: Number(transaction.amount),
@@ -255,31 +291,75 @@ export const dataService = {
       asList(await apiClient.get('/investments', options)).map(normalizeInvestment),
     getById: async (id, options) =>
       normalizeInvestment(await apiClient.get(`/investments/${id}`, options)),
-    create: investment =>
-      apiClient.post('/investments', {
-        name: investment.name,
-        type: investment.type,
-        institution: investment.institution || '',
-        amount: Number(investment.amount),
-        date: dateOnly(investment.date),
-        notes: investment.notes || null,
-        ticker: investment.ticker || null,
-        cdiPercent: investment.cdiPercent === '' || investment.cdiPercent === null || investment.cdiPercent === undefined
-          ? null
-          : Number(investment.cdiPercent),
-        quantity: investment.quantity === '' || investment.quantity === null || investment.quantity === undefined
-          ? null
-          : Number(investment.quantity),
-        currentPrice: investment.currentPrice === '' || investment.currentPrice === null || investment.currentPrice === undefined
-          ? null
-          : Number(investment.currentPrice)
-      }),
-    update: (id, updates) =>
-      apiClient.put(`/investments/${id}`, {
-        ...updates,
-        ...(updates.date ? { date: dateOnly(updates.date) } : {})
-      }),
+    getPortfolio: (options) => apiClient.get('/investments/portfolio', options),
+    getOverview: (options) => apiClient.get('/investments/overview', options),
+    getMonthlyContributions: async (options) => {
+      const result = await apiClient.get('/investments/monthly-contributions', options)
+      return result?.totals ?? {}
+    },
+    create: investment => apiClient.post('/investments', investmentPayload(investment)),
+    update: (id, updates) => apiClient.put(`/investments/${id}`, investmentPayload(updates)),
     delete: id => apiClient.delete(`/investments/${id}`)
+  },
+
+  investmentTransactions: {
+    getAll: async (options) => asList(await apiClient.get('/investments/transactions', options)),
+    getByInvestment: async (investmentId, options) =>
+      asList(await apiClient.get(`/investments/${investmentId}/transactions`, options)),
+    create: (investmentId, data) =>
+      apiClient.post(`/investments/${investmentId}/transactions`, data),
+    update: (investmentId, transactionId, data) =>
+      apiClient.put(`/investments/${investmentId}/transactions/${transactionId}`, data),
+    delete: (investmentId, transactionId) =>
+      apiClient.delete(`/investments/${investmentId}/transactions/${transactionId}`)
+  },
+
+  investmentIncomes: {
+    getAll: async (filters = {}, options) => {
+      const params = new URLSearchParams()
+      for (const [key, value] of Object.entries(filters)) {
+        if (value !== undefined && value !== null && value !== '' && value !== 'all') {
+          params.set(key, value)
+        }
+      }
+      const query = params.toString()
+      return asList(await apiClient.get(`/investment-incomes${query ? `?${query}` : ''}`, options))
+    },
+    getByInvestment: async (investmentId, options) =>
+      asList(await apiClient.get(`/investments/${investmentId}/incomes`, options)),
+    create: (investmentId, data) =>
+      apiClient.post(`/investments/${investmentId}/incomes`, data),
+    update: (investmentId, incomeId, data) =>
+      apiClient.put(`/investments/${investmentId}/incomes/${incomeId}`, data),
+    delete: (investmentId, incomeId) =>
+      apiClient.delete(`/investments/${investmentId}/incomes/${incomeId}`),
+    sync: (investmentId) =>
+      apiClient.post(`/investments/${investmentId}/incomes/sync`, {})
+  },
+
+  investmentAllocation: {
+    getTargets: async (options) =>
+      asList(await apiClient.get('/investment-allocation-targets', options)),
+    setTargets: targets =>
+      apiClient.put('/investment-allocation-targets', { targets })
+  },
+
+  marketData: {
+    refreshQuotes: () => apiClient.post('/market-data/quotes/refresh', { force: true }, { timeoutMs: 120000 }),
+    getQuote: (ticker, options) => apiClient.get(`/market-data/quotes/${encodeURIComponent(ticker)}`, options),
+    getPriceHistory: async (investmentId, options) =>
+      asList(await apiClient.get(`/market-data/investments/${investmentId}/price-history`, options)),
+    syncPriceHistory: (investmentId, range = '3mo') =>
+      apiClient.post(`/market-data/investments/${investmentId}/price-history/refresh`, { range }, { timeoutMs: 120000 }),
+    getBenchmarks: async (params = {}, options) => {
+      const search = new URLSearchParams()
+      if (params.from) search.set('from', params.from)
+      if (params.to) search.set('to', params.to)
+      const query = search.toString()
+      return asList(await apiClient.get(`/market-data/benchmarks${query ? `?${query}` : ''}`, options))
+    },
+    refreshBenchmarks: payload =>
+      apiClient.post('/market-data/benchmarks/refresh', payload, { timeoutMs: 120000 })
   },
 
   recurringBills: {

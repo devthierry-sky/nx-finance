@@ -50,6 +50,22 @@ test('progresso de orçamento calcula gasto, restante e status', () => {
   assert.equal(result[1].status, 'normal')
 })
 
+test('cor do orçamento: verde abaixo de 50%, laranja a partir de 50%, vermelho a partir de 80%', () => {
+  const statusFor = (spent, limit) => getBudgetProgress(
+    [{ id: 'b', categoryId: 'c', limit }],
+    [{ id: 't', type: 'expense', amount: spent, categoryId: 'c' }],
+    [{ id: 'c', name: 'X' }]
+  )[0].status
+
+  assert.equal(statusFor(40, 100), 'normal')
+  assert.equal(statusFor(49.99, 100), 'normal')
+  assert.equal(statusFor(50, 100), 'warning')
+  assert.equal(statusFor(79.99, 100), 'warning')
+  assert.equal(statusFor(80, 100), 'danger')
+  assert.equal(statusFor(96, 100), 'danger')
+  assert.equal(statusFor(120, 100), 'danger')
+})
+
 test('progresso de meta marca conclusão', () => {
   const result = getGoalProgress([
     { id: 'g1', targetAmount: 1000, currentAmount: 1000 },

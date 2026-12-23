@@ -80,7 +80,8 @@ Entidades: `Category`, `Transaction`, `RecurringBill`, `RecurringBillOccurrence`
 - FKs de categoria/conta/investimento usam `ON DELETE SET NULL`; ocorrências usam `ON DELETE CASCADE` a partir da conta e `SET NULL` a partir da transação.
 - Uniques: `Transaction(recurringBillId, recurringOccurrenceDate)`, `Budget(monthYear, categoryId)`, `RecurringBillOccurrence(recurringBillId, dueDate)`.
 - CHECKs: valores positivos, `dueDay` 1–31, `endDate >= startDate`, formato de `monthYear`, par conta/data de ocorrência consistente.
-- Migrations: `init`, `add_categories_and_recurring_bills`, `add_budgets_goals_investments`, `audit_unique_constraints`, `recurring_occurrences_and_constraints`.
+- Migrations: `init`, `add_categories_and_recurring_bills`, `add_budgets_goals_investments`, `audit_unique_constraints`, `recurring_occurrences_and_constraints`, `investment_module`, `investment_legacy_amount_nonnegative`.
+- O módulo de investimentos (operações, proventos, histórico de preços, benchmarks, alocação ideal e integração com a brapi) está documentado em [`investimentos.md`](investimentos.md).
 
 ## 6. Fluxo de migração (localStorage → PostgreSQL)
 
@@ -97,7 +98,7 @@ Se a reconciliação falhar após importação bem-sucedida, o status é gravado
 
 ## 7. Backup, restauração e reset
 
-- **Exportar:** `GET /api/maintenance/export` (inclui ocorrências) + preferências locais.
+- **Exportar:** `GET /api/maintenance/export` (inclui ocorrências e as entidades do módulo de investimentos) + preferências locais.
 - **Importar (merge):** mescla sem sobrescrever valores existentes; preferências locais só são aplicadas após sucesso.
 - **Restaurar (replace):** exige digitar `SUBSTITUIR`, permite baixar o backup atual antes e substitui tudo em uma transação.
 - **Reset:** confirmação na UI + `{ confirmation: 'APAGAR' }` no backend; apaga tudo em uma transação. A cópia legada do navegador é preservada.

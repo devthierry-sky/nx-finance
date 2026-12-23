@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { formatCurrency } from '../../utils/formatters'
 import '../../App.css'
 
@@ -148,13 +148,25 @@ export function PortfolioEvolutionChart({
   if (!data.length) return null
 
   const width = 760
-  const height = 320
-  const padding = { top: 24, right: 18, bottom: 38, left: 74 }
+  // Altura proporcional à densidade de dados: um único ponto não precisa de
+  // uma área de plotagem gigante.
+  const height = data.length <= 1
+    ? 220
+    : data.length <= 3
+      ? 270
+      : data.length <= 6
+        ? 310
+        : 350
+  const padding = { top: 28, right: 24, bottom: 46, left: 88 }
   const chartWidth = width - padding.left - padding.right
   const chartHeight = height - padding.top - padding.bottom
   const maxCumulative = Math.max(...data.map(item => item.cumulative), 1)
   const maxContribution = Math.max(...data.map(item => item.contribution), 1)
-  const yMax = niceCeil(maxCumulative)
+  const hasInvested = data.some(item => item.invested !== undefined && item.invested !== null)
+  const yMax = niceCeil(Math.max(
+    maxCumulative,
+    ...data.map(item => Number(item.invested) || 0)
+  ))
   const labelStep = getLabelStep(data.length)
 
   const xScale = (index) => (
@@ -168,6 +180,9 @@ export function PortfolioEvolutionChart({
   const linePoints = data
     .map((item, index) => `${xScale(index)},${yScale(item.cumulative)}`)
     .join(' ')
+  const investedPoints = hasInvested
+    ? data.map((item, index) => `${xScale(index)},${yScale(Number(item.invested) || 0)}`).join(' ')
+    : null
   const areaPath = `M ${xScale(0)},${baseline} L ${linePoints} L ${xScale(data.length - 1)},${baseline} Z`
 
   const handlePointerMove = (event) => {
@@ -181,7 +196,7 @@ export function PortfolioEvolutionChart({
   const active = hoverIndex === null ? null : data[hoverIndex]
   const activeX = hoverIndex === null ? 0 : xScale(hoverIndex)
   const activeY = active ? yScale(active.cumulative) : 0
-  const tooltipWidth = 200
+  const tooltipWidth = 240
   const tooltipX = clamp(
     activeX - tooltipWidth / 2,
     padding.left,
@@ -249,6 +264,16 @@ export function PortfolioEvolutionChart({
         })}
 
         <path d={areaPath} fill={`url(#${gradientId})`} />
+        {investedPoints && (
+          <path
+            d={`M ${investedPoints}`}
+            fill="none"
+            stroke="var(--color-text-tertiary)"
+            strokeWidth="2"
+            strokeDasharray="6 5"
+            strokeLinecap="round"
+          />
+        )}
         <path
           d={`M ${linePoints}`}
           fill="none"
@@ -302,17 +327,22 @@ export function PortfolioEvolutionChart({
           <g transform={`translate(${tooltipX}, ${Math.max(activeY - 78, padding.top)})`} pointerEvents="none">
             <rect
               width={tooltipWidth}
-              height="64"
+              height={hasInvested ? 94 : 74}
               rx="8"
               className="investment-chart-tooltip-bg"
             />
-            <text x="12" y="20" className="investment-chart-tooltip-title">
+            <text x="14" y="24" className="investment-chart-tooltip-title">
               {active.label}
             </text>
-            <text x="12" y="39" className="investment-chart-tooltip-text">
+            <text x="14" y="46" className="investment-chart-tooltip-text">
               Patrimônio: {formatValue(active.cumulative)}
             </text>
-            <text x="12" y="55" className="investment-chart-tooltip-text">
+            {hasInvested && (
+              <text x="14" y="65" className="investment-chart-tooltip-text">
+                Aplicado: {formatValue(Number(active.invested) || 0)}
+              </text>
+            )}
+            <text x="14" y={hasInvested ? 84 : 65} className="investment-chart-tooltip-text">
               Aporte no mês: {formatValue(active.contribution)}
             </text>
           </g>
@@ -322,8 +352,14 @@ export function PortfolioEvolutionChart({
       <div className="investment-chart-legend">
         <span>
           <i style={{ background: 'var(--color-brand-primary)' }} aria-hidden="true" />
-          Patrimônio acumulado
+          Patrimônio estimado
         </span>
+        {hasInvested && (
+          <span>
+            <i style={{ background: 'var(--color-text-tertiary)' }} aria-hidden="true" />
+            Valor aplicado
+          </span>
+        )}
         <span>
           <i
             style={{ background: 'var(--color-info)', opacity: 0.55 }}
@@ -339,23 +375,41 @@ export function PortfolioEvolutionChart({
 export function MonthlyContributionsChart({
   data,
   formatValue = formatCurrency,
-  ariaLabel = 'Aportes mensais no período selecionado'
+  ariaLabel = 'Aportes mensais no período selecionado',
+  valueLabel = 'Aportes',
+  tooltipLines
 }) {
   const [hoverIndex, setHoverIndex] = useState(null)
+  const containerRef = useRef(null)
+  const [width, setWidth] = useState(760)
+
+  // Largura real do container: o SVG não é mais esticado a partir de um
+  // viewBox fixo, então textos e barras mantêm proporções corretas.
+  useEffect(() => {
+    const element = containerRef.current
+    if (!element) return undefined
+
+    const update = () =>
+      setWidth(Math.max(320, Math.round(element.getBoundingClientRect().width)))
+
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [data.length])
 
   if (!data.length) return null
 
-  const width = 760
-  const height = 300
+  const height = data.length <= 2 ? 220 : data.length <= 6 ? 260 : 300
   const padding = { top: 24, right: 18, bottom: 38, left: 74 }
   const chartWidth = width - padding.left - padding.right
   const chartHeight = height - padding.top - padding.bottom
   const maxValue = Math.max(...data.map(item => item.value), 1)
   const yMax = niceCeil(maxValue)
   const barSpacing = chartWidth / data.length
-  const barWidth = Math.min(46, barSpacing * 0.58)
+  const barWidth = Math.min(120, barSpacing * 0.6)
   const labelStep = getLabelStep(data.length)
-  const showValueLabels = data.length <= 12
+  const showValueLabels = data.length <= 12 && barWidth >= 36
 
   const yScale = (value) => padding.top + chartHeight - ((value / yMax) * chartHeight)
   const baseline = padding.top + chartHeight
@@ -365,15 +419,21 @@ export function MonthlyContributionsChart({
   const activeX = hoverIndex === null
     ? 0
     : padding.left + hoverIndex * barSpacing + barSpacing / 2
-  const tooltipWidth = 180
+  const tooltipWidth = 240
   const tooltipX = clamp(
     activeX - tooltipWidth / 2,
     padding.left,
-    width - padding.right - tooltipWidth
+    Math.max(padding.left, width - padding.right - tooltipWidth)
   )
+  const activeLines = active
+    ? (tooltipLines
+        ? tooltipLines(active)
+        : [`${valueLabel}: ${formatValue(active.value)}`])
+    : []
+  const tooltipHeight = 30 + activeLines.length * 20
 
   return (
-    <div className="investment-chart">
+    <div className="investment-chart" ref={containerRef}>
       <svg
         className="investment-chart-svg"
         viewBox={`0 0 ${width} ${height}`}
@@ -417,7 +477,7 @@ export function MonthlyContributionsChart({
               onBlur={() => setHoverIndex(null)}
               tabIndex="0"
               role="img"
-              aria-label={`${item.label}: ${formatValue(item.value)} em aportes`}
+              aria-label={`${item.label}: ${formatValue(item.value)}${valueLabel ? ` em ${valueLabel}` : ''}`}
             >
               <rect
                 x={x - barWidth / 2}
@@ -460,21 +520,28 @@ export function MonthlyContributionsChart({
 
         {active && (
           <g
-            transform={`translate(${tooltipX}, ${Math.max(baseline - activeBarHeight - 64, padding.top)})`}
+            transform={`translate(${tooltipX}, ${Math.max(baseline - activeBarHeight - tooltipHeight - 8, padding.top)})`}
             pointerEvents="none"
           >
             <rect
               width={tooltipWidth}
-              height="52"
+              height={tooltipHeight}
               rx="8"
               className="investment-chart-tooltip-bg"
             />
             <text x="12" y="20" className="investment-chart-tooltip-title">
               {active.label}
             </text>
-            <text x="12" y="40" className="investment-chart-tooltip-text">
-              Aportes: {formatValue(active.value)}
-            </text>
+            {activeLines.map((line, index) => (
+              <text
+                key={`${line}-${index}`}
+                x="12"
+                y={42 + index * 20}
+                className="investment-chart-tooltip-text"
+              >
+                {line}
+              </text>
+            ))}
           </g>
         )}
       </svg>

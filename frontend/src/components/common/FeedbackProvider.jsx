@@ -15,6 +15,7 @@ const FeedbackContext = createContext(null)
 const TOAST_ICONS = {
   success: CheckCircle2,
   error: AlertTriangle,
+  warning: AlertTriangle,
   info: Info
 }
 

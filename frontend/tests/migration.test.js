@@ -78,7 +78,12 @@ test('payload preserva IDs, relacionamentos e normaliza conta legada', () => {
     transactions: 1,
     budgets: 1,
     goals: 1,
-    recurringBillOccurrences: 0
+    recurringBillOccurrences: 0,
+    investmentTransactions: 0,
+    investmentIncomes: 0,
+    investmentPriceHistory: 0,
+    investmentBenchmarkHistory: 0,
+    investmentAllocationTargets: 0
   })
   assert.equal(preview.data.transactions[0].categoryId, 'cat-1')
   assert.equal(preview.data.budgets[0].categoryId, 'cat-1')

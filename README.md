@@ -75,12 +75,12 @@ O projeto é desenvolvido de forma incremental, priorizando organização, consi
 - Suporte a valores fixos e variáveis por ocorrência.
 
 ### Investimentos
-- Dashboard dedicado à carteira de investimentos.
-- Cadastro e acompanhamento de ativos.
-- Registro de aportes.
-- Indicadores de desempenho.
-- Gráficos de evolução patrimonial e alocação.
-- Consulta de cotações e indicadores econômicos, quando disponíveis.
+- Três áreas: Resumo, Carteira e Movimentações.
+- Cadastro de ações, FIIs, ETFs, BDRs, stocks, REITs, criptomoedas, renda fixa e outros.
+- Aportes, retiradas e posição inicial: quantidade e preço na renda variável; valor na renda fixa.
+- Atualização automática de cotações via brapi quando `BRAPI_TOKEN` está configurado, além de atualização manual.
+- Patrimônio atual, total líquido investido, resultado nominal e investimentos do mês.
+- Distribuição por classe e evolução do patrimônio.
 
 ### Orçamentos
 - Definição de limites por categoria.
@@ -194,7 +194,7 @@ O `localStorage` é usado apenas para:
 
 A migração dos dados locais é explícita, idempotente e não apaga a cópia local antes da reconciliação. Backup, importação, restauração e reset operam no servidor por meio das rotas `/api/maintenance`.
 
-A API roda por padrão em `127.0.0.1:3001` (configurável por `HOST`/`PORT`). As rotas administrativas exigem o header `X-Monevo-Admin: true` e origem loopback. A documentação técnica completa (arquitetura, fluxos de migração/backup, endpoints administrativos, riscos de segurança e comandos) está em [`docs/arquitetura-e-operacoes.md`](docs/arquitetura-e-operacoes.md).
+A API roda por padrão em `127.0.0.1:3001` (configurável por `HOST`/`PORT`). As rotas administrativas exigem o header `X-Monevo-Admin: true` e origem loopback. A documentação técnica completa (arquitetura, fluxos de migração/backup, endpoints administrativos, riscos de segurança e comandos) está em [`docs/arquitetura-e-operacoes.md`](docs/arquitetura-e-operacoes.md). O módulo de investimentos está detalhado em [`docs/investimentos.md`](docs/investimentos.md).
 
 ## Interface e identidade visual
 
@@ -229,10 +229,10 @@ npm run install:all
 
 ### 2. Configurar o ambiente
 
-- `backend/.env`: defina `DATABASE_URL` (obrigatório). Opcionais: `PORT`, `HOST`, `CORS_ORIGINS`, `MAINTENANCE_ALLOW_REMOTE`.
+- `backend/.env`: defina `DATABASE_URL` (obrigatório). Opcionais: `PORT`, `HOST`, `BRAPI_TOKEN`, `CORS_ORIGINS`, `MAINTENANCE_ALLOW_REMOTE`.
 - `frontend/.env`: opcional, `VITE_API_URL=http://localhost:3001/api`.
 
-Arquivos `.env` não devem ser versionados.
+Arquivos `.env` não devem ser versionados. O exemplo está em `.env.example`.
 
 ### 3. Preparar o banco
 

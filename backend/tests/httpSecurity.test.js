@@ -44,7 +44,7 @@ test('manutenção com header e origem loopback exporta o snapshot', async () =>
   })
   assert.equal(response.status, 200)
   const body = await response.json()
-  assert.equal(body.version, 1)
+  assert.equal(body.version, 2)
   assert.ok(Array.isArray(body.categories))
 })
 

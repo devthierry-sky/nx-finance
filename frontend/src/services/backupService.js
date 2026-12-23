@@ -160,7 +160,19 @@ function normalizeInvestment(record, index, issues) {
     ticker: record.ticker ?? null,
     cdiPercent: optionalNumber(record.cdiPercent),
     quantity: optionalNumber(record.quantity),
-    currentPrice: optionalNumber(record.currentPrice)
+    currentPrice: optionalNumber(record.currentPrice),
+    fixedIncomeType: record.fixedIncomeType ?? null,
+    indexer: record.indexer ?? null,
+    rate: optionalNumber(record.rate),
+    remuneration: record.remuneration ?? null,
+    liquidity: record.liquidity ?? null,
+    maturityDate: record.maturityDate ? dateOnly(record.maturityDate) : null,
+    marketPrice: optionalNumber(record.marketPrice),
+    marketPriceAt: record.marketPriceAt ?? null,
+    marketChange: optionalNumber(record.marketChange),
+    marketChangePercent: optionalNumber(record.marketChangePercent),
+    marketVolume: optionalNumber(record.marketVolume),
+    marketSource: record.marketSource ?? null
   }
 }
 
@@ -335,6 +347,20 @@ function duplicateIds(records, entity, issues) {
   }
 }
 
+function normalizeBackupList(list, { entity, requiredFields, prefix, issues }) {
+  return (Array.isArray(list) ? list : []).map((record, index) => {
+    const id = text(record.id) || `${prefix}-${index}`
+
+    for (const field of requiredFields) {
+      if (!text(record[field])) {
+        pushIssue(issues, 'error', entity, id, `Campo obrigatório ausente: ${field}.`)
+      }
+    }
+
+    return { ...record, id }
+  })
+}
+
 /**
  * Converte os dados locais (legado ou backup) no contrato aceito pelo backend,
  * coletando erros e avisos antes de qualquer importação.
@@ -351,7 +377,37 @@ export function buildMigrationPayload(source) {
     budgets: (input.budgets || []).map((record, index) => normalizeBudget(record, index, issues)),
     goals: (input.goals || []).map((record, index) => normalizeGoal(record, index, issues)),
     recurringBillOccurrences: (input.recurringBillOccurrences || [])
-      .map((record, index) => normalizeOccurrence(record, index, issues))
+      .map((record, index) => normalizeOccurrence(record, index, issues)),
+    investmentTransactions: normalizeBackupList(input.investmentTransactions, {
+      entity: 'investmentTransactions',
+      requiredFields: ['investmentId', 'type', 'date'],
+      prefix: 'local-investment-transaction',
+      issues
+    }),
+    investmentIncomes: normalizeBackupList(input.investmentIncomes, {
+      entity: 'investmentIncomes',
+      requiredFields: ['investmentId', 'type', 'paymentDate'],
+      prefix: 'local-investment-income',
+      issues
+    }),
+    investmentPriceHistory: normalizeBackupList(input.investmentPriceHistory, {
+      entity: 'investmentPriceHistory',
+      requiredFields: ['investmentId', 'ticker', 'quotedAt'],
+      prefix: 'local-investment-price',
+      issues
+    }),
+    investmentBenchmarkHistory: normalizeBackupList(input.investmentBenchmarkHistory, {
+      entity: 'investmentBenchmarkHistory',
+      requiredFields: ['benchmark', 'date'],
+      prefix: 'local-investment-benchmark',
+      issues
+    }),
+    investmentAllocationTargets: normalizeBackupList(input.investmentAllocationTargets, {
+      entity: 'investmentAllocationTargets',
+      requiredFields: ['assetClass'],
+      prefix: 'local-investment-allocation',
+      issues
+    })
   }
 
   for (const [entity, records] of Object.entries(data)) {

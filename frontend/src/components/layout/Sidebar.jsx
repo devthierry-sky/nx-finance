@@ -6,6 +6,7 @@ import {
   ChevronRight,
   FileText,
   LayoutDashboard,
+  Search,
   Settings,
   Tags,
   Target,
@@ -40,17 +41,25 @@ const iconComponents = {
   Wallet
 }
 
-export function Sidebar({ activePage, onNavigate, collapsed = false, onToggleCollapse, mobileOpen = false }) {
+export function Sidebar({ activePage, onNavigate, collapsed = false, onToggleCollapse, mobileOpen = false, onMobileClose, onOpenSearch }) {
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape' && !collapsed) {
+      if (event.key !== 'Escape') return
+
+      if (mobileOpen) {
+        onMobileClose?.()
+        return
+      }
+
+      // Só recolhe quando o foco está dentro da sidebar.
+      if (event.target?.closest?.('.sidebar') && !collapsed) {
         onToggleCollapse?.(true)
       }
     }
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [collapsed, onToggleCollapse])
+  }, [collapsed, onToggleCollapse, mobileOpen, onMobileClose])
 
   return (
     <aside
@@ -81,6 +90,21 @@ export function Sidebar({ activePage, onNavigate, collapsed = false, onToggleCol
           </button>
         </Tooltip>
       </div>
+
+      <button
+        type="button"
+        className="sidebar-search"
+        onClick={onOpenSearch}
+        aria-label="Buscar comandos (Ctrl+K)"
+      >
+        <Search size={16} strokeWidth={2} aria-hidden="true" />
+        {!collapsed && (
+          <>
+            <span className="sidebar-search-label">Buscar…</span>
+            <kbd className="sidebar-search-kbd">Ctrl K</kbd>
+          </>
+        )}
+      </button>
 
       <nav className="sidebar-nav" aria-label="Menu principal">
         <ul>

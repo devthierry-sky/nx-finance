@@ -27,6 +27,26 @@ enum AmountMode {
   variable
 }
 
+enum InvestmentOperationType {
+  buy
+  sell
+  contribution
+  redemption
+  initial_position
+}
+
+enum InvestmentIncomeType {
+  dividend
+  jcp
+  fii_yield
+  other
+}
+
+enum InvestmentIncomeStatus {
+  pending
+  received
+}
+
 model Category {
   id        String          @id @default(uuid())
   name      String
@@ -62,6 +82,7 @@ model Transaction {
   investmentId  String?
   investment    Investment?    @relation(fields: [investmentId], references: [id], onDelete: SetNull)
   occurrence    RecurringBillOccurrence?
+  investmentTransaction InvestmentTransaction?
 
   @@index([date])
   @@index([type])
@@ -157,11 +178,110 @@ model Investment {
   cdiPercent   Decimal? @db.Decimal(10, 6)
   quantity     Decimal? @db.Decimal(20, 8)
   currentPrice Decimal? @db.Decimal(20, 8)
+  fixedIncomeType String?
+  indexer          String?
+  rate             Decimal? @db.Decimal(10, 6)
+  remuneration     String?
+  liquidity        String?
+  maturityDate     DateTime? @db.Date
+  marketPrice        Decimal? @db.Decimal(20, 8)
+  marketPriceAt      DateTime?
+  marketChange       Decimal? @db.Decimal(20, 8)
+  marketChangePercent Decimal? @db.Decimal(10, 4)
+  marketVolume       Decimal? @db.Decimal(24, 2)
+  marketSource       String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  transactions Transaction[]
+  transactions           Transaction[]
+  investmentTransactions InvestmentTransaction[]
+  incomes                InvestmentIncome[]
+  priceHistory           InvestmentPriceHistory[]
 
   @@index([name])
   @@index([type])
+}
+
+model InvestmentTransaction {
+  id            String                 @id @default(uuid())
+  investmentId  String
+  type          InvestmentOperationType
+  date          DateTime               @db.Date
+  quantity      Decimal?               @db.Decimal(20, 8)
+  unitPrice     Decimal?               @db.Decimal(20, 8)
+  fees          Decimal                @default(0) @db.Decimal(12, 2)
+  grossAmount   Decimal                @db.Decimal(12, 2)
+  netAmount     Decimal                @db.Decimal(12, 2)
+  notes         String?
+  transactionId String?                @unique
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  investment  Investment   @relation(fields: [investmentId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([investmentId, date])
+  @@index([type])
+}
+
+model InvestmentIncome {
+  id           String                 @id @default(uuid())
+  investmentId String
+  type         InvestmentIncomeType
+  exDate       DateTime?              @db.Date
+  paymentDate  DateTime               @db.Date
+  quantity     Decimal?               @db.Decimal(20, 8)
+  unitAmount   Decimal?               @db.Decimal(20, 8)
+  grossAmount  Decimal                @db.Decimal(12, 2)
+  taxes        Decimal                @default(0) @db.Decimal(12, 2)
+  netAmount    Decimal                @db.Decimal(12, 2)
+  status       InvestmentIncomeStatus @default(received)
+  source       String?
+  externalId   String?                @unique
+  notes        String?
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  investment Investment @relation(fields: [investmentId], references: [id], onDelete: Cascade)
+
+  @@index([investmentId, paymentDate])
+  @@index([status])
+}
+
+model InvestmentPriceHistory {
+  id            String   @id @default(uuid())
+  investmentId  String
+  ticker        String
+  price         Decimal  @db.Decimal(20, 8)
+  change        Decimal? @db.Decimal(20, 8)
+  changePercent Decimal? @db.Decimal(10, 4)
+  volume        Decimal? @db.Decimal(24, 2)
+  source        String   @default("brapi")
+  quotedAt      DateTime
+  createdAt     DateTime @default(now())
+
+  investment Investment @relation(fields: [investmentId], references: [id], onDelete: Cascade)
+
+  @@unique([investmentId, source, quotedAt])
+  @@index([investmentId, quotedAt])
+}
+
+model InvestmentBenchmarkHistory {
+  id        String   @id @default(uuid())
+  benchmark String
+  date      DateTime @db.Date
+  value     Decimal  @db.Decimal(20, 8)
+  source    String
+  createdAt DateTime @default(now())
+
+  @@unique([benchmark, date])
+  @@index([benchmark, date])
+}
+
+model InvestmentAllocationTarget {
+  id            String   @id @default(uuid())
+  assetClass    String   @unique
+  targetPercent Decimal  @db.Decimal(5, 2)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }

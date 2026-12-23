@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react'
 import { Wallet } from 'lucide-react'
 import { dataService } from '../../services/dataService'
 import { readPreferences } from '../../services/preferences'
-import { formatCurrency, getCurrentMonthYear, formatMonthYear } from '../../utils/formatters'
+import { formatCurrency, formatMonthYear } from '../../utils/formatters'
 import {
   Button,
   Input,
@@ -10,19 +10,19 @@ import {
   Modal,
   Card,
   CardContent,
-  Badge,
   useFeedback,
-  LoadingState,
+  CardsSkeleton,
   ErrorState
 } from '../../components/common'
 import { useAsyncData } from '../../hooks/useAsyncData'
+import { useMonth } from '../../context/MonthContext'
 import '../../App.css'
 
 const EMPTY_DATA = { budgets: [], categories: [], transactions: [] }
 
 function Budgets({ onNavigate }) {
   const { confirm, notify } = useFeedback()
-  const [monthYear, setMonthYear] = useState(getCurrentMonthYear())
+  const { month: monthYear, setMonth: setMonthYear } = useMonth()
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
     const [budgets, categories, transactions] = await Promise.all([
       dataService.budgets.getByMonthYear(monthYear, { signal }),
@@ -199,7 +199,7 @@ function Budgets({ onNavigate }) {
         </div>
 
         {loading && !data ? (
-          <LoadingState />
+          <CardsSkeleton count={4} />
         ) : budgetProgress.length === 0 ? (
           <Card className="empty-state">
             <div className="empty-state-icon" aria-hidden="true">
@@ -232,12 +232,12 @@ function Budgets({ onNavigate }) {
             {budgetProgress.map((budget) => {
               const category = getCategory(budget.categoryId)
               return (
-                <Card key={budget.id} className="card-hover">
-                  <div className="card-header">
+                <Card key={budget.id} className="card-hover budget-card">
+                  <div className="card-header budget-card-header">
                     <div>
                       <h3 className="card-title">{category?.name || 'Categoria desconhecida'}</h3>
                     </div>
-                    <div style={{ display: 'flex', gap: '8px' }}>
+                    <div className="budget-card-actions">
                       <Button variant="ghost" size="sm" onClick={() => handleOpenModal(budget)}>
                         Editar
                       </Button>
@@ -248,36 +248,33 @@ function Budgets({ onNavigate }) {
                   </div>
                   <CardContent>
                     <div className="budget-info">
-                      <div>
-                        <p>Gasto no mês</p>
-                        <h3 style={{ color: 'var(--color-danger)' }}>{formatCurrency(budget.spent)}</h3>
+                      <div className="budget-info-block">
+                        <p className="budget-info-label">Gasto no mês</p>
+                        <h3 className="budget-info-value expense">{formatCurrency(budget.spent)}</h3>
                       </div>
-                      <div>
-                        <p>Limite</p>
-                        <h3>{formatCurrency(budget.limit)}</h3>
+                      <div className="budget-info-divider" aria-hidden="true" />
+                      <div className="budget-info-block">
+                        <p className="budget-info-label">Limite</p>
+                        <h3 className="budget-info-value">{formatCurrency(budget.limit)}</h3>
                       </div>
                     </div>
-                    <div className="progress">
-                      <div
-                        className={`progress-fill ${budget.status}`}
-                        style={{ width: `${Math.min(budget.percentage, 100)}%` }}
-                      ></div>
+                    <div className="budget-progress-block">
+                      <div className="budget-progress-labels">
+                        <span>Consumo do limite</span>
+                        <strong className={`budget-progress-percent ${budget.status}`}>{budget.percentage}%</strong>
+                      </div>
+                      <div className="progress budget-progress">
+                        <div
+                          className={`progress-fill ${budget.status}`}
+                          style={{ width: `${Math.min(budget.percentage, 100)}%` }}
+                        ></div>
+                      </div>
+                      <p className={`budget-remaining ${budget.status}`}>
+                        {budget.percentage >= 100
+                          ? `${formatCurrency(budget.spent - budget.limit)} acima do limite`
+                          : `${formatCurrency(budget.remaining)} disponíveis`}
+                      </p>
                     </div>
-                    <p className={`budget-remaining ${budget.status}`}>
-                      {budget.percentage >= 100
-                        ? `${formatCurrency(budget.spent - budget.limit)} acima do limite`
-                        : `${formatCurrency(budget.remaining)} disponíveis`}
-                    </p>
-                    {budget.percentage >= 80 && budget.percentage < 100 && (
-                      <Badge variant="warning" style={{ marginTop: '8px', display: 'inline-block' }}>
-                        Acima de 80%
-                      </Badge>
-                    )}
-                    {budget.percentage >= 100 && (
-                      <Badge variant="danger" style={{ marginTop: '8px', display: 'inline-block' }}>
-                        Limite excedido
-                      </Badge>
-                    )}
                   </CardContent>
                 </Card>
               )

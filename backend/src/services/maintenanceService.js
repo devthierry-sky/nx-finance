@@ -78,13 +78,25 @@ const investmentSchema = z.object({
   name: z.string().trim().min(1).max(100),
   type: z.string().trim().min(1).max(100),
   institution: z.string().trim().optional().default(''),
-  amount: positiveAmount,
+  amount: nonNegativeAmount,
   date: dateString,
   notes: nullableText,
   ticker: nullableText,
   cdiPercent: nullableNumber,
   quantity: nullableNumber,
   currentPrice: nullableNumber,
+  fixedIncomeType: nullableText,
+  indexer: nullableText,
+  rate: nullableNumber,
+  remuneration: nullableText,
+  liquidity: nullableText,
+  maturityDate: dateString.nullable().optional(),
+  marketPrice: nullableNumber,
+  marketPriceAt: z.string().nullable().optional(),
+  marketChange: nullableNumber,
+  marketChangePercent: nullableNumber,
+  marketVolume: nullableNumber,
+  marketSource: nullableText,
   createdAt: timestamp,
   updatedAt: timestamp
 })
@@ -163,6 +175,79 @@ const occurrenceSchema = z.object({
   updatedAt: timestamp
 })
 
+const investmentTransactionSchema = z.object({
+  id: optionalId,
+  investmentId: z.string().trim().min(1).max(100),
+  type: z.enum(['buy', 'sell', 'contribution', 'redemption', 'initial_position']),
+  date: dateString,
+  quantity: nullableNumber,
+  unitPrice: nullableNumber,
+  fees: nonNegativeAmount.optional(),
+  grossAmount: nonNegativeAmount,
+  netAmount: nonNegativeAmount,
+  notes: nullableText,
+  transactionId: nullableId,
+  createdAt: timestamp,
+  updatedAt: timestamp
+})
+
+const investmentIncomeSchema = z.object({
+  id: optionalId,
+  investmentId: z.string().trim().min(1).max(100),
+  type: z.enum(['dividend', 'jcp', 'fii_yield', 'other']),
+  exDate: dateString.nullable().optional(),
+  paymentDate: dateString,
+  quantity: nullableNumber,
+  unitAmount: nullableNumber,
+  grossAmount: nonNegativeAmount,
+  taxes: nonNegativeAmount.optional(),
+  netAmount: nonNegativeAmount,
+  status: z.enum(['pending', 'received']).optional().default('received'),
+  source: nullableText,
+  externalId: z.string().max(200).nullable().optional(),
+  notes: nullableText,
+  createdAt: timestamp,
+  updatedAt: timestamp
+})
+
+const isoDateTime = z.string().refine(
+  value => !Number.isNaN(new Date(value).getTime()),
+  'Data/hora inválida.'
+)
+
+const investmentPriceSchema = z.object({
+  id: optionalId,
+  investmentId: z.string().trim().min(1).max(100),
+  ticker: z.string().trim().min(1).max(20),
+  price: positiveAmount,
+  change: nullableNumber,
+  changePercent: nullableNumber,
+  volume: nullableNumber,
+  source: z.string().trim().min(1).max(50).optional().default('brapi'),
+  quotedAt: isoDateTime,
+  createdAt: timestamp
+})
+
+const investmentBenchmarkSchema = z.object({
+  id: optionalId,
+  benchmark: z.string().trim().min(1).max(30),
+  date: dateString,
+  value: positiveAmount,
+  source: z.string().trim().min(1).max(50),
+  createdAt: timestamp
+})
+
+const investmentAllocationTargetSchema = z.object({
+  id: optionalId,
+  assetClass: z.string().trim().min(1).max(50),
+  targetPercent: nonNegativeAmount.refine(
+    value => value <= 100,
+    'O percentual deve estar entre 0 e 100.'
+  ),
+  createdAt: timestamp,
+  updatedAt: timestamp
+})
+
 const entityList = schema => z.array(schema).max(MAX_RECORDS_PER_ENTITY).optional().default([])
 
 const importDataSchema = z.object({
@@ -172,7 +257,12 @@ const importDataSchema = z.object({
   recurringBillOccurrences: entityList(occurrenceSchema),
   transactions: entityList(transactionSchema),
   budgets: entityList(budgetSchema),
-  goals: entityList(goalSchema)
+  goals: entityList(goalSchema),
+  investmentTransactions: entityList(investmentTransactionSchema),
+  investmentIncomes: entityList(investmentIncomeSchema),
+  investmentPriceHistory: entityList(investmentPriceSchema),
+  investmentBenchmarkHistory: entityList(investmentBenchmarkSchema),
+  investmentAllocationTargets: entityList(investmentAllocationTargetSchema)
 })
 
 const importSchema = z.object({
@@ -197,7 +287,20 @@ export function validateImportPayload(body) {
   }
 
   const parsed = result.data
-  const entities = ['categories', 'investments', 'recurringBills', 'recurringBillOccurrences', 'transactions', 'budgets', 'goals']
+  const entities = [
+    'categories',
+    'investments',
+    'recurringBills',
+    'recurringBillOccurrences',
+    'transactions',
+    'budgets',
+    'goals',
+    'investmentTransactions',
+    'investmentIncomes',
+    'investmentPriceHistory',
+    'investmentBenchmarkHistory',
+    'investmentAllocationTargets'
+  ]
   let total = 0
 
   for (const entity of entities) {
@@ -251,7 +354,14 @@ function serializeInvestment(investment) {
     date: formatDate(investment.date),
     cdiPercent: toNumber(investment.cdiPercent),
     quantity: toNumber(investment.quantity),
-    currentPrice: toNumber(investment.currentPrice)
+    currentPrice: toNumber(investment.currentPrice),
+    rate: toNumber(investment.rate),
+    maturityDate: formatDate(investment.maturityDate),
+    marketPrice: toNumber(investment.marketPrice),
+    marketPriceAt: investment.marketPriceAt ? investment.marketPriceAt.toISOString() : null,
+    marketChange: toNumber(investment.marketChange),
+    marketChangePercent: toNumber(investment.marketChangePercent),
+    marketVolume: toNumber(investment.marketVolume)
   }
 }
 
@@ -305,9 +415,24 @@ export async function exportSnapshot(client = prisma) {
   const transactions = await client.transaction.findMany({ orderBy: { date: 'asc' } })
   const budgets = await client.budget.findMany({ orderBy: [{ monthYear: 'asc' }, { createdAt: 'asc' }] })
   const goals = await client.goal.findMany({ orderBy: { createdAt: 'asc' } })
+  const investmentTransactions = await client.investmentTransaction.findMany({
+    orderBy: [{ investmentId: 'asc' }, { date: 'asc' }, { createdAt: 'asc' }]
+  })
+  const investmentIncomes = await client.investmentIncome.findMany({
+    orderBy: [{ investmentId: 'asc' }, { paymentDate: 'asc' }]
+  })
+  const investmentPriceHistory = await client.investmentPriceHistory.findMany({
+    orderBy: [{ investmentId: 'asc' }, { quotedAt: 'asc' }]
+  })
+  const investmentBenchmarkHistory = await client.investmentBenchmarkHistory.findMany({
+    orderBy: [{ benchmark: 'asc' }, { date: 'asc' }]
+  })
+  const investmentAllocationTargets = await client.investmentAllocationTarget.findMany({
+    orderBy: { assetClass: 'asc' }
+  })
 
   return {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     categories: categories.map(serializeCategory),
     investments: investments.map(serializeInvestment),
@@ -315,7 +440,63 @@ export async function exportSnapshot(client = prisma) {
     recurringBillOccurrences: recurringBillOccurrences.map(serializeOccurrence),
     transactions: transactions.map(serializeTransaction),
     budgets: budgets.map(serializeBudget),
-    goals: goals.map(serializeGoal)
+    goals: goals.map(serializeGoal),
+    investmentTransactions: investmentTransactions.map(serializeInvestmentTransaction),
+    investmentIncomes: investmentIncomes.map(serializeInvestmentIncome),
+    investmentPriceHistory: investmentPriceHistory.map(serializeInvestmentPrice),
+    investmentBenchmarkHistory: investmentBenchmarkHistory.map(serializeBenchmark),
+    investmentAllocationTargets: investmentAllocationTargets.map(serializeAllocationTarget)
+  }
+}
+
+function serializeInvestmentTransaction(operation) {
+  return {
+    ...operation,
+    date: formatDate(operation.date),
+    quantity: toNumber(operation.quantity),
+    unitPrice: toNumber(operation.unitPrice),
+    fees: Number(operation.fees),
+    grossAmount: Number(operation.grossAmount),
+    netAmount: Number(operation.netAmount)
+  }
+}
+
+function serializeInvestmentIncome(income) {
+  return {
+    ...income,
+    exDate: income.exDate ? formatDate(income.exDate) : null,
+    paymentDate: formatDate(income.paymentDate),
+    quantity: toNumber(income.quantity),
+    unitAmount: toNumber(income.unitAmount),
+    grossAmount: Number(income.grossAmount),
+    taxes: Number(income.taxes),
+    netAmount: Number(income.netAmount)
+  }
+}
+
+function serializeInvestmentPrice(price) {
+  return {
+    ...price,
+    price: Number(price.price),
+    change: toNumber(price.change),
+    changePercent: toNumber(price.changePercent),
+    volume: toNumber(price.volume),
+    quotedAt: price.quotedAt.toISOString()
+  }
+}
+
+function serializeBenchmark(benchmark) {
+  return {
+    ...benchmark,
+    date: formatDate(benchmark.date),
+    value: Number(benchmark.value)
+  }
+}
+
+function serializeAllocationTarget(target) {
+  return {
+    ...target,
+    targetPercent: Number(target.targetPercent)
   }
 }
 
@@ -331,6 +512,11 @@ function serializeOccurrence(occurrence) {
 async function clearAll(tx) {
   // Reset/restauração explícitos: apaga tudo em ordem segura de FKs.
   const transactions = await tx.transaction.deleteMany()
+  const investmentTransactions = await tx.investmentTransaction.deleteMany()
+  const investmentIncomes = await tx.investmentIncome.deleteMany()
+  const investmentPriceHistory = await tx.investmentPriceHistory.deleteMany()
+  const investmentBenchmarkHistory = await tx.investmentBenchmarkHistory.deleteMany()
+  const investmentAllocationTargets = await tx.investmentAllocationTarget.deleteMany()
   const recurringBillOccurrences = await tx.recurringBillOccurrence.deleteMany()
   const recurringBills = await tx.recurringBill.deleteMany()
   const budgets = await tx.budget.deleteMany()
@@ -340,6 +526,11 @@ async function clearAll(tx) {
 
   return {
     transactions: transactions.count,
+    investmentTransactions: investmentTransactions.count,
+    investmentIncomes: investmentIncomes.count,
+    investmentPriceHistory: investmentPriceHistory.count,
+    investmentBenchmarkHistory: investmentBenchmarkHistory.count,
+    investmentAllocationTargets: investmentAllocationTargets.count,
     recurringBillOccurrences: recurringBillOccurrences.count,
     recurringBills: recurringBills.count,
     budgets: budgets.count,
@@ -380,6 +571,11 @@ export async function importSnapshot(input, options = {}) {
       transactions: createCounter(),
       budgets: createCounter(),
       goals: createCounter(),
+      investmentTransactions: createCounter(),
+      investmentIncomes: createCounter(),
+      investmentPriceHistory: createCounter(),
+      investmentBenchmarkHistory: createCounter(),
+      investmentAllocationTargets: createCounter(),
       warnings
     }
 
@@ -461,6 +657,18 @@ export async function importSnapshot(input, options = {}) {
             cdiPercent: investment.cdiPercent ?? null,
             quantity: investment.quantity ?? null,
             currentPrice: investment.currentPrice ?? null,
+            fixedIncomeType: investment.fixedIncomeType ?? null,
+            indexer: investment.indexer ?? null,
+            rate: investment.rate ?? null,
+            remuneration: investment.remuneration ?? null,
+            liquidity: investment.liquidity ?? null,
+            maturityDate: investment.maturityDate ? toDate(investment.maturityDate) : null,
+            marketPrice: investment.marketPrice ?? null,
+            marketPriceAt: toTimestamp(investment.marketPriceAt) ?? null,
+            marketChange: investment.marketChange ?? null,
+            marketChangePercent: investment.marketChangePercent ?? null,
+            marketVolume: investment.marketVolume ?? null,
+            marketSource: investment.marketSource ?? null,
             ...(toTimestamp(investment.createdAt) ? { createdAt: toTimestamp(investment.createdAt) } : {}),
             ...(toTimestamp(investment.updatedAt) ? { updatedAt: toTimestamp(investment.updatedAt) } : {})
           }
@@ -827,6 +1035,185 @@ export async function importSnapshot(input, options = {}) {
       }
     }
 
+    for (const operation of data.investmentTransactions) {
+      const investmentId = investmentMap.get(operation.investmentId)
+
+      if (!investmentId) {
+        pushWarning(warnings, `Operação ${operation.date}: investimento não encontrado; ignorada.`)
+        continue
+      }
+
+      let transactionId = null
+      if (operation.transactionId) {
+        const linked = await tx.transaction.findUnique({ where: { id: operation.transactionId } })
+        if (linked) transactionId = linked.id
+        else pushWarning(warnings, `Operação ${operation.date}: movimentação vinculada não encontrada; vínculo removido.`)
+      }
+
+      let existing = operation.id
+        ? await tx.investmentTransaction.findUnique({ where: { id: operation.id } })
+        : null
+
+      if (!existing && transactionId) {
+        existing = await tx.investmentTransaction.findUnique({ where: { transactionId } })
+      }
+
+      if (existing) {
+        report.investmentTransactions.reused += 1
+        continue
+      }
+
+      await tx.investmentTransaction.create({
+        data: {
+          ...(operation.id ? { id: operation.id } : {}),
+          investmentId,
+          type: operation.type,
+          date: toDate(operation.date),
+          quantity: operation.quantity ?? null,
+          unitPrice: operation.unitPrice ?? null,
+          fees: operation.fees ?? 0,
+          grossAmount: operation.grossAmount,
+          netAmount: operation.netAmount,
+          notes: operation.notes ?? null,
+          transactionId,
+          ...(toTimestamp(operation.createdAt) ? { createdAt: toTimestamp(operation.createdAt) } : {}),
+          ...(toTimestamp(operation.updatedAt) ? { updatedAt: toTimestamp(operation.updatedAt) } : {})
+        }
+      })
+      report.investmentTransactions.created += 1
+    }
+
+    for (const income of data.investmentIncomes) {
+      const investmentId = investmentMap.get(income.investmentId)
+
+      if (!investmentId) {
+        pushWarning(warnings, `Provento ${income.paymentDate}: investimento não encontrado; ignorado.`)
+        continue
+      }
+
+      let existing = income.id
+        ? await tx.investmentIncome.findUnique({ where: { id: income.id } })
+        : null
+
+      if (!existing && income.externalId) {
+        existing = await tx.investmentIncome.findUnique({ where: { externalId: income.externalId } })
+      }
+
+      if (existing) {
+        report.investmentIncomes.reused += 1
+        continue
+      }
+
+      await tx.investmentIncome.create({
+        data: {
+          ...(income.id ? { id: income.id } : {}),
+          investmentId,
+          type: income.type,
+          exDate: income.exDate ? toDate(income.exDate) : null,
+          paymentDate: toDate(income.paymentDate),
+          quantity: income.quantity ?? null,
+          unitAmount: income.unitAmount ?? null,
+          grossAmount: income.grossAmount,
+          taxes: income.taxes ?? 0,
+          netAmount: income.netAmount,
+          status: income.status,
+          source: income.source ?? null,
+          externalId: income.externalId ?? null,
+          notes: income.notes ?? null,
+          ...(toTimestamp(income.createdAt) ? { createdAt: toTimestamp(income.createdAt) } : {}),
+          ...(toTimestamp(income.updatedAt) ? { updatedAt: toTimestamp(income.updatedAt) } : {})
+        }
+      })
+      report.investmentIncomes.created += 1
+    }
+
+    for (const price of data.investmentPriceHistory) {
+      const investmentId = investmentMap.get(price.investmentId)
+
+      if (!investmentId) {
+        pushWarning(warnings, `Histórico de preço ${price.ticker}: investimento não encontrado; ignorado.`)
+        continue
+      }
+
+      const quotedAt = new Date(price.quotedAt)
+      const existing = await tx.investmentPriceHistory.findUnique({
+        where: {
+          investmentId_source_quotedAt: {
+            investmentId,
+            source: price.source,
+            quotedAt
+          }
+        }
+      })
+
+      if (existing) {
+        report.investmentPriceHistory.reused += 1
+        continue
+      }
+
+      await tx.investmentPriceHistory.create({
+        data: {
+          ...(price.id ? { id: price.id } : {}),
+          investmentId,
+          ticker: price.ticker,
+          price: price.price,
+          change: price.change ?? null,
+          changePercent: price.changePercent ?? null,
+          volume: price.volume ?? null,
+          source: price.source,
+          quotedAt,
+          ...(toTimestamp(price.createdAt) ? { createdAt: toTimestamp(price.createdAt) } : {})
+        }
+      })
+      report.investmentPriceHistory.created += 1
+    }
+
+    for (const benchmark of data.investmentBenchmarkHistory) {
+      const date = toDate(benchmark.date)
+      const existing = await tx.investmentBenchmarkHistory.findUnique({
+        where: { benchmark_date: { benchmark: benchmark.benchmark, date } }
+      })
+
+      if (existing) {
+        report.investmentBenchmarkHistory.reused += 1
+        continue
+      }
+
+      await tx.investmentBenchmarkHistory.create({
+        data: {
+          ...(benchmark.id ? { id: benchmark.id } : {}),
+          benchmark: benchmark.benchmark,
+          date,
+          value: benchmark.value,
+          source: benchmark.source,
+          ...(toTimestamp(benchmark.createdAt) ? { createdAt: toTimestamp(benchmark.createdAt) } : {})
+        }
+      })
+      report.investmentBenchmarkHistory.created += 1
+    }
+
+    for (const target of data.investmentAllocationTargets) {
+      const existing = await tx.investmentAllocationTarget.findUnique({
+        where: { assetClass: target.assetClass }
+      })
+
+      if (existing) {
+        report.investmentAllocationTargets.reused += 1
+        continue
+      }
+
+      await tx.investmentAllocationTarget.create({
+        data: {
+          ...(target.id ? { id: target.id } : {}),
+          assetClass: target.assetClass,
+          targetPercent: target.targetPercent,
+          ...(toTimestamp(target.createdAt) ? { createdAt: toTimestamp(target.createdAt) } : {}),
+          ...(toTimestamp(target.updatedAt) ? { updatedAt: toTimestamp(target.updatedAt) } : {})
+        }
+      })
+      report.investmentAllocationTargets.created += 1
+    }
+
     const createdTotal = [
       'categories',
       'investments',
@@ -834,7 +1221,12 @@ export async function importSnapshot(input, options = {}) {
       'recurringBillOccurrences',
       'transactions',
       'budgets',
-      'goals'
+      'goals',
+      'investmentTransactions',
+      'investmentIncomes',
+      'investmentPriceHistory',
+      'investmentBenchmarkHistory',
+      'investmentAllocationTargets'
     ].reduce((sum, entity) => sum + report[entity].created, 0)
 
     // Um replace que não conseguiria importar nada apagaria tudo em vão.

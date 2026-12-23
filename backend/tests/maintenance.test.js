@@ -197,8 +197,21 @@ test('importação: erro no meio da transação faz rollback completo', async ()
 
 test('exportação: snapshot inclui todas as entidades e datas serializadas', async () => {
   const snapshot = await exportSnapshot()
-  assert.equal(snapshot.version, 1)
-  for (const key of ['categories', 'investments', 'recurringBills', 'recurringBillOccurrences', 'transactions', 'budgets', 'goals']) {
+  assert.equal(snapshot.version, 2)
+  for (const key of [
+    'categories',
+    'investments',
+    'recurringBills',
+    'recurringBillOccurrences',
+    'transactions',
+    'budgets',
+    'goals',
+    'investmentTransactions',
+    'investmentIncomes',
+    'investmentPriceHistory',
+    'investmentBenchmarkHistory',
+    'investmentAllocationTargets'
+  ]) {
     assert.ok(Array.isArray(snapshot[key]), `${key} deve ser uma lista`)
   }
   for (const transaction of snapshot.transactions) {

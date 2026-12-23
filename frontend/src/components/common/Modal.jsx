@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { AlertTriangle, Info, X } from 'lucide-react'
 import { IconButton } from './Button'
 
@@ -80,7 +81,9 @@ export function Modal({
 
   if (!isOpen) return null
 
-  return (
+  // Portal no body: evita que transforms de ancestrais (ex.: animação de
+  // entrada da página) façam position: fixed ser relativo ao conteúdo.
+  return createPortal(
     <div
       className="modal-overlay"
       onClick={closeOnOverlayClick ? onClose : undefined}
@@ -113,7 +116,8 @@ export function Modal({
           {children}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
 
@@ -167,7 +171,7 @@ export function ConfirmDialog({
           <button
             ref={cancelRef}
             type="button"
-            className="btn btn-secondary"
+            className="btn btn-md btn-secondary"
             onClick={onClose}
             disabled={loading}
           >
@@ -177,7 +181,7 @@ export function ConfirmDialog({
         <button
           ref={confirmRef}
           type="button"
-          className={`btn btn-${buttonVariant}`}
+          className={`btn btn-md btn-${buttonVariant}`}
           onClick={onConfirm}
           disabled={loading}
         >

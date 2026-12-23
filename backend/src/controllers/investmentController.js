@@ -31,13 +31,19 @@ const investmentSchema = z.object({
   name: z.string().trim().min(1).max(100),
   type: z.enum(investmentTypes),
   institution: z.string().trim().optional().default(''),
-  amount: z.number().positive(),
-  date: z.string().refine(isValidDate, 'Data inválida.'),
+  amount: z.number().nonnegative().nullable().optional(),
+  date: z.string().refine(isValidDate, 'Data inválida.').nullable().optional(),
   notes: z.string().max(2000).nullable().optional(),
   ticker: z.string().trim().toUpperCase().max(20).nullable().optional(),
   cdiPercent: z.number().min(0).max(2).nullable().optional(),
   quantity: z.number().min(0).max(999999999999).nullable().optional(),
-  currentPrice: z.number().min(0).max(999999999999).nullable().optional()
+  currentPrice: z.number().min(0).max(999999999999).nullable().optional(),
+  fixedIncomeType: z.string().max(50).nullable().optional(),
+  indexer: z.string().max(30).nullable().optional(),
+  rate: z.number().nonnegative().nullable().optional(),
+  remuneration: z.string().max(30).nullable().optional(),
+  liquidity: z.string().max(50).nullable().optional(),
+  maturityDate: z.string().refine(isValidDate, 'Data inválida.').nullable().optional()
 })
 
 const updateInvestmentSchema = investmentSchema.partial()

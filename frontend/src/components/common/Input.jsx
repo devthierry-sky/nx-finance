@@ -1,3 +1,5 @@
+import { useId } from 'react'
+
 export function Input({
   label,
   type = 'text',
@@ -13,7 +15,8 @@ export function Input({
   className = '',
   ...props
 }) {
-  const inputId = id || name
+  const generatedId = useId()
+  const inputId = id || name || generatedId
 
   return (
     <div className={`form-group ${className}`.trim()}>
@@ -62,7 +65,8 @@ export function Textarea({
   className = '',
   ...props
 }) {
-  const textareaId = id || name
+  const generatedId = useId()
+  const textareaId = id || name || generatedId
 
   return (
     <div className={`form-group ${className}`.trim()}>
@@ -111,7 +115,8 @@ export function Select({
   className = '',
   ...props
 }) {
-  const selectId = id || name
+  const generatedId = useId()
+  const selectId = id || name || generatedId
 
   return (
     <div className={`form-group ${className}`.trim()}>

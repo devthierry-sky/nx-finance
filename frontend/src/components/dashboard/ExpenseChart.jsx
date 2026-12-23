@@ -4,6 +4,17 @@ import { Card } from '../common'
 import { getExpensesByCategory } from '../../services/calculations'
 import '../../App.css'
 
+const CHART_PALETTE = [
+  '#f85149',
+  '#ff7b72',
+  '#db6d28',
+  '#d29922',
+  '#e3b341',
+  '#a371f7',
+  '#f778ba',
+  '#58a6ff'
+]
+
 function ExpenseChart({ expenses, categories, currencyFormatter }) {
   const expensesByCategory = useMemo(() => {
     return getExpensesByCategory(expenses, categories)
@@ -16,10 +27,6 @@ function ExpenseChart({ expenses, categories, currencyFormatter }) {
   if (expensesByCategory.length === 0) {
     return (
       <Card className="expense-chart">
-        <div className="expense-chart-header">
-          <h3 className="expense-chart-title">Distribuição de despesas</h3>
-          <span className="expense-chart-total">{currencyFormatter(0)}</span>
-        </div>
         <div className="empty-state" style={{ minHeight: '280px' }}>
           <div className="empty-state-icon" aria-hidden="true">
             <BarChart size={28} strokeWidth={1.5} />
@@ -37,36 +44,37 @@ function ExpenseChart({ expenses, categories, currencyFormatter }) {
 
   return (
     <Card className="expense-chart">
-      <div className="expense-chart-header">
-        <h3 className="expense-chart-title">Distribuição de despesas</h3>
+      <div className="expense-chart-total-row">
         <span className="expense-chart-total">{currencyFormatter(totalExpenses)}</span>
       </div>
       <div className="expense-chart-grid">
         <div className="expense-chart-bars" role="img" aria-label={`Gráfico de barras mostrando distribuição de despesas por categoria. Total: ${currencyFormatter(totalExpenses)}`}>
-          {topCategories.map((category, _index) => {
+          {topCategories.map((category, index) => {
             const percentage = maxValue > 0 ? (category.total / maxValue) * 100 : 0
             const barHeight = Math.max(percentage, 3)
             const categoryPercentage = totalExpenses > 0 ? ((category.total / totalExpenses) * 100).toFixed(1) : 0
+            const color = CHART_PALETTE[index % CHART_PALETTE.length]
 
             return (
               <div
                 key={category.id}
                 className="expense-chart-bar"
-                style={{ '--bar-height': `${barHeight}%`, '--bar-color': category.color }}
+                style={{ '--bar-height': `${barHeight}%`, '--bar-color': color }}
               >
-                <div
-                  className="expense-chart-bar-column"
-                  style={{
-                    height: `${barHeight}%`,
-                    background: category.color,
-                    minHeight: '4px'
-                  }}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`${category.name}: ${currencyFormatter(category.total)} (${categoryPercentage}%)`}
-                >
-                  <div className="expense-chart-bar-tooltip">
-                    {currencyFormatter(category.total)}
+                <div className="expense-chart-bar-track">
+                  <div
+                    className="expense-chart-bar-column"
+                    style={{
+                      height: `${barHeight}%`,
+                      background: color
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${category.name}: ${currencyFormatter(category.total)} (${categoryPercentage}%)`}
+                  >
+                    <div className="expense-chart-bar-tooltip">
+                      {currencyFormatter(category.total)}
+                    </div>
                   </div>
                 </div>
                 <span className="expense-chart-bar-label">
@@ -78,8 +86,9 @@ function ExpenseChart({ expenses, categories, currencyFormatter }) {
         </div>
 
         <div className="expense-chart-legend" aria-label="Legenda de categorias de despesas">
-          {topCategories.map((category, _index) => {
+          {topCategories.map((category, index) => {
             const categoryPercentage = totalExpenses > 0 ? ((category.total / totalExpenses) * 100).toFixed(1) : 0
+            const color = CHART_PALETTE[index % CHART_PALETTE.length]
             return (
               <div
                 key={category.id}
@@ -87,12 +96,12 @@ function ExpenseChart({ expenses, categories, currencyFormatter }) {
               >
                 <div
                   className="expense-chart-legend-color"
-                  style={{ background: category.color }}
+                  style={{ background: color }}
                 />
                 <div className="expense-chart-legend-info">
                   <div className="expense-chart-legend-name">
                     <span className="expense-chart-legend-label">{category.name}</span>
-                    <span className="expense-chart-legend-percent" style={{ color: category.color }}>
+                    <span className="expense-chart-legend-percent" style={{ color }}>
                       {categoryPercentage}%
                     </span>
                   </div>
@@ -101,7 +110,7 @@ function ExpenseChart({ expenses, categories, currencyFormatter }) {
                       className="expense-chart-legend-progress-fill"
                       style={{
                         width: `${categoryPercentage}%`,
-                        background: category.color
+                        background: color
                       }}
                     ></div>
                   </div>

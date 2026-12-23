@@ -106,8 +106,31 @@ test('reset envia confirmação e header administrativo', async () => {
   assert.equal(calls[0].headers['X-Monevo-Admin'], 'true')
 })
 
-test('buildBackup usa a exportação do servidor e anexa as preferências locais', async () => {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ monthlyLimit: 1500 }))
+test('backup com entidades de investimento envia os novos campos ao servidor', async () => {
+  const calls = installFetchMock(call =>
+    call.url.endsWith('/maintenance/import') ? { mode: 'merge' } : {}
+  )
+
+  const result = await importBackup({
+    version: 2,
+    investments: [{ id: 'inv-1', name: 'Ativo', type: 'Renda Fixa', amount: 100, date: '2026-12-01' }],
+    investmentTransactions: [{
+      id: 'op-1', investmentId: 'inv-1', type: 'contribution',
+      date: '2026-12-02', grossAmount: 100, netAmount: 100
+    }],
+    investmentIncomes: [{
+      id: 'inc-1', investmentId: 'inv-1', type: 'dividend',
+      paymentDate: '2026-12-10', grossAmount: 5, netAmount: 5, status: 'received'
+    }]
+  }, { mode: 'merge' })
+
+  assert.equal(result.imported, true)
+  const post = calls.find(call => call.method === 'POST')
+  assert.equal(post.body.data.investmentTransactions[0].id, 'op-1')
+  assert.equal(post.body.data.investmentIncomes[0].id, 'inc-1')
+})
+
+test('buildBackup usa a exportação do servidor e anexa as preferências locais', async () => {  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ monthlyLimit: 1500 }))
   const calls = installFetchMock(call => {
     if (call.url.endsWith('/maintenance/export')) {
       return {

@@ -12,10 +12,11 @@ import {
   Tooltip,
   Select,
   useFeedback,
-  LoadingState,
+  CardsSkeleton,
   ErrorState
 } from '../../components/common'
 import { useAsyncData } from '../../hooks/useAsyncData'
+import { usePersistentState } from '../../hooks/usePersistentState'
 import { 
   DollarSign, 
   Monitor, 
@@ -150,7 +151,7 @@ function Categories() {
   const budgets = data?.budgets ?? EMPTY_DATA.budgets
   const goals = data?.goals ?? EMPTY_DATA.goals
   const recurringBills = data?.recurringBills ?? EMPTY_DATA.recurringBills
-  const [activeTab, setActiveTab] = useState('all')
+  const [activeTab, setActiveTab] = usePersistentState('categories:tab', 'all')
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingCategory, setEditingCategory] = useState(null)
   const [formData, setFormData] = useState({
@@ -447,7 +448,7 @@ function Categories() {
       </div>
 
       {loading && !data ? (
-        <LoadingState />
+        <CardsSkeleton count={6} />
       ) : filteredCategories.length === 0 ? (
         <Card className="empty-state">
           <div className="empty-state-icon" aria-hidden="true">
@@ -466,65 +467,53 @@ function Categories() {
           </Button>
         </Card>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '20px' }}>
+        <div className="category-grid">
           {filteredCategories.map((category) => (
-            <Card key={category.id} className="card-hover">
-              <div className="card-header">
-                <h3 className="card-title">
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{
-                      fontSize: '24px',
-                      width: '40px',
-                      height: '40px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
+            <Card key={category.id} className="card-hover category-card">
+              <div className="card-header category-card-header">
+                <div className="category-card-identity">
+                  <span
+                    className="category-card-icon"
+                    style={{
                       background: TYPE_COLORS[category.type] + '20',
-                      borderRadius: '8px',
                       color: TYPE_COLORS[category.type]
-                    }}>
-                      {getIconComponent(category.icon, TYPE_COLORS[category.type])}
-                    </span>
-                    <span>{category.name}</span>
+                    }}
+                    aria-hidden="true"
+                  >
+                    {getIconComponent(category.icon, TYPE_COLORS[category.type])}
                   </span>
-                </h3>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <TypeBadge type={category.type} />
-                  {category.referenceCount > 0 && (
-                    <Badge variant="warning" size="sm">Em uso</Badge>
-                  )}
+                  <div className="category-card-heading">
+                    <h3 className="card-title category-card-title">{category.name}</h3>
+                    <div className="category-card-badges">
+                      <TypeBadge type={category.type} />
+                      {category.referenceCount > 0 && (
+                        <Badge variant="warning" size="sm">Em uso</Badge>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
               <CardContent>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <span style={{
-                      width: '20px',
-                      height: '20px',
-                      borderRadius: '4px',
-                      background: TYPE_COLORS[category.type],
-                      border: '2px solid var(--color-border-primary)'
-                    }}></span>
-                    <span style={{ color: 'var(--color-text-secondary)', fontSize: '13px' }}>Tipo: {TYPE_LABELS[category.type]}</span>
-                  </div>
-                </div>
-
-                {category.referenceCount > 0 && (
+                {category.referenceCount > 0 ? (
                   <p className="category-usage-summary">
                     Vínculos: {getUsageSummary(category)}
                   </p>
+                ) : (
+                  <p className="category-usage-summary is-empty">Sem vínculos</p>
                 )}
 
-                {category.transactionCount > 0 && (
-                  <div style={{ marginBottom: '12px' }}>
-                    <p style={{ color: 'var(--color-text-secondary)', fontSize: '13px', marginBottom: '4px' }}>Total movimentado</p>
-                    <p style={{ fontSize: '18px', fontWeight: '600', color: TYPE_COLORS[category.type] }}>
+                {category.transactionCount > 0 ? (
+                  <div className="category-card-total">
+                    <span>Total movimentado</span>
+                    <strong style={{ color: TYPE_COLORS[category.type] }}>
                       {formatCurrency(category.totalAmount)}
-                    </p>
+                    </strong>
                   </div>
+                ) : (
+                  <p className="category-card-empty">Nenhuma movimentação registrada</p>
                 )}
 
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <div className="category-card-actions">
                   <Button
                     variant="ghost"
                     size="sm"
@@ -535,6 +524,7 @@ function Categories() {
                   <Button
                     variant="ghost"
                     size="sm"
+                    className="btn-danger-ghost"
                     onClick={() => handleDelete(category)}
                     aria-label={`Excluir categoria ${category.name}`}
                   >

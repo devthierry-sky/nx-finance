@@ -17,7 +17,13 @@ function serializeInvestment(investment) {
     date: formatDateOnly(investment.date),
     cdiPercent: toNumber(investment.cdiPercent),
     quantity: toNumber(investment.quantity),
-    currentPrice: toNumber(investment.currentPrice)
+    currentPrice: toNumber(investment.currentPrice),
+    rate: toNumber(investment.rate),
+    maturityDate: formatDateOnly(investment.maturityDate),
+    marketPrice: toNumber(investment.marketPrice),
+    marketChange: toNumber(investment.marketChange),
+    marketChangePercent: toNumber(investment.marketChangePercent),
+    marketVolume: toNumber(investment.marketVolume)
   }
 }
 
@@ -66,13 +72,23 @@ export async function createInvestment(data) {
       name,
       type: data.type,
       institution: data.institution ?? '',
-      amount: data.amount,
-      date: new Date(`${data.date}T00:00:00.000Z`),
+      amount: data.amount ?? 0,
+      date: data.date
+        ? new Date(`${data.date}T00:00:00.000Z`)
+        : new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`),
       notes: data.notes ?? null,
       ticker: data.ticker ?? null,
       cdiPercent: data.cdiPercent ?? null,
       quantity: data.quantity ?? null,
-      currentPrice: data.currentPrice ?? null
+      currentPrice: data.currentPrice ?? null,
+      fixedIncomeType: data.fixedIncomeType ?? null,
+      indexer: data.indexer ?? null,
+      rate: data.rate ?? null,
+      remuneration: data.remuneration ?? null,
+      liquidity: data.liquidity ?? null,
+      maturityDate: data.maturityDate
+        ? new Date(`${data.maturityDate}T00:00:00.000Z`)
+        : null
     }
   })
 
@@ -127,6 +143,11 @@ export async function updateInvestment(id, data) {
       name,
       ...(data.date && {
         date: new Date(`${data.date}T00:00:00.000Z`)
+      }),
+      ...(data.maturityDate !== undefined && {
+        maturityDate: data.maturityDate
+          ? new Date(`${data.maturityDate}T00:00:00.000Z`)
+          : null
       })
     }
   })

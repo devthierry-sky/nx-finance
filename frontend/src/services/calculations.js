@@ -58,7 +58,7 @@ export function getBudgetProgress(budgets, transactions, categories = []) {
       spent: fromCents(spentCents),
       remaining: fromCents(limitCents - spentCents),
       percentage: Math.round(percentage),
-      status: percentage >= 100 ? 'danger' : percentage >= 80 ? 'warning' : 'normal'
+      status: percentage >= 80 ? 'danger' : percentage >= 50 ? 'warning' : 'normal'
     }
   })
 }

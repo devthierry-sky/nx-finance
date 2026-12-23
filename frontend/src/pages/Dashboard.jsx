@@ -2,16 +2,17 @@ import { useEffect, useRef, useState, useMemo } from 'react'
 import { CalendarDays, Eye, EyeOff, HelpCircle } from 'lucide-react'
 import { dataService } from '../services/dataService'
 import { getUpcomingOccurrences } from '../services/recurringOccurrences'
-import { formatCurrency, getCurrentMonthYear } from '../utils/formatters'
+import { formatCurrency, formatDate } from '../utils/formatters'
 import StatCard from '../components/dashboard/StatCard'
 import RecurringBills from '../components/recurring-bills/RecurringBills'
 import BudgetProgress from '../components/dashboard/BudgetProgress'
 import ExpenseChart from '../components/dashboard/ExpenseChart'
-import { Button, useFeedback, HelpModal, LoadingState, ErrorState } from '../components/common'
+import { Button, useFeedback, HelpModal, CardsSkeleton, ErrorState, TypeBadge } from '../components/common'
 import { TransactionFormModal } from '../components/transactions/TransactionFormModal'
 import { useValueVisibility, maskValue } from '../context/ValueVisibilityContext'
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts'
 import { useAsyncData } from '../hooks/useAsyncData'
+import { useMonth } from '../context/MonthContext'
 import '../App.css'
 
 const MESES = [
@@ -21,18 +22,19 @@ const MESES = [
   'Outubro', 'Novembro', 'Dezembro'
 ]
 
-const EMPTY_DATA = { transactions: [], budgets: [], categories: [], bills: [] }
+const EMPTY_DATA = { transactions: [], budgets: [], categories: [], bills: [], investmentOverview: {} }
 
 function Dashboard({ onNavigate }) {
   const { notify } = useFeedback()
   const { hideValues, toggleHideValues } = useValueVisibility()
-  const [mesSelecionado, setMesSelecionado] = useState(getCurrentMonthYear())
+  const { month: mesSelecionado, setMonth: setMesSelecionado } = useMonth()
   const [seletorAberto, setSeletorAberto] = useState(false)
   const [anoVisivel, setAnoVisivel] = useState(
     Number(mesSelecionado.split('-')[0])
   )
   const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false)
   const [isHelpOpen, setIsHelpOpen] = useState(false)
+  const [busyBillId, setBusyBillId] = useState(null)
 
   const seletorRef = useRef(null)
 
@@ -48,19 +50,21 @@ function Dashboard({ onNavigate }) {
   })
 
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
-    const [transactions, budgets, categories, bills] = await Promise.all([
+    const [transactions, budgets, categories, bills, investmentOverview] = await Promise.all([
       dataService.transactions.getAll({ signal }),
       dataService.budgets.getAll({ signal }),
       dataService.categories.getAll({ signal }),
-      dataService.recurringBills.getAll({ signal })
+      dataService.recurringBills.getAll({ signal }),
+      dataService.investments.getOverview({ signal })
     ])
-    return { transactions, budgets, categories, bills }
+    return { transactions, budgets, categories, bills, investmentOverview }
   }, [])
 
   const transactions = data?.transactions ?? EMPTY_DATA.transactions
   const budgets = data?.budgets ?? EMPTY_DATA.budgets
   const categories = data?.categories ?? EMPTY_DATA.categories
   const bills = data?.bills ?? EMPTY_DATA.bills
+  const investmentOverview = data?.investmentOverview ?? EMPTY_DATA.investmentOverview
 
   const refreshData = reload
 
@@ -82,12 +86,6 @@ function Dashboard({ onNavigate }) {
     })
   }, [transactionsOfMonth])
 
-  const monthlyInvestments = useMemo(() => {
-    return transactionsOfMonth.filter((transaction) => {
-      return transaction.type === 'investment'
-    })
-  }, [transactionsOfMonth])
-
   const monthlyTotalIncome = useMemo(() => {
     return monthlyIncomes.reduce((total, transaction) => {
       return total + transaction.amount
@@ -100,11 +98,9 @@ function Dashboard({ onNavigate }) {
     }, 0)
   }, [monthlyExpenses])
 
-  const monthlyTotalInvestment = useMemo(() => {
-    return monthlyInvestments.reduce((total, transaction) => {
-      return total + transaction.amount
-    }, 0)
-  }, [monthlyInvestments])
+  // Regra centralizada no backend: compras + aportes do módulo de investimentos.
+  const monthlyInvestmentTotal = investmentOverview.summary?.monthlyTotals?.[mesSelecionado] ?? 0
+  const portfolioNetInvested = investmentOverview.summary?.netInvested ?? 0
 
   const totalIncome = useMemo(() => {
     return transactions
@@ -119,6 +115,32 @@ function Dashboard({ onNavigate }) {
   }, [transactions])
 
   const balance = totalIncome - totalExpense
+  const monthlyBalance = monthlyTotalIncome - monthlyTotalExpense
+
+  const previousMonth = useMemo(() => {
+    const [year, month] = mesSelecionado.split('-').map(Number)
+    const date = new Date(year, month - 2, 1)
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+  }, [mesSelecionado])
+
+  const previousMonthData = useMemo(() => {
+    const ofMonth = transactions.filter(transaction => transaction.date.startsWith(previousMonth))
+    return {
+      income: ofMonth.filter(transaction => transaction.type === 'income')
+        .reduce((sum, transaction) => sum + transaction.amount, 0),
+      expense: ofMonth.filter(transaction => transaction.type === 'expense')
+        .reduce((sum, transaction) => sum + transaction.amount, 0),
+      investment: investmentOverview.summary?.monthlyTotals?.[previousMonth] ?? 0
+    }
+  }, [transactions, previousMonth, investmentOverview])
+
+  const previousMonthLabel = MESES[Number(previousMonth.split('-')[1]) - 1]
+
+  const formatComparison = (current, previous) => {
+    if (previous <= 0) return current > 0 ? 'Sem base no mês anterior' : 'Sem variação'
+    const change = ((current - previous) / previous) * 100
+    return `${change >= 0 ? '▲' : '▼'} ${Math.abs(change).toFixed(1)}% vs. ${previousMonthLabel}`
+  }
 
   const budgetsOfMonth = useMemo(() => {
     return budgets.filter(b => b.monthYear === mesSelecionado)
@@ -156,29 +178,42 @@ function Dashboard({ onNavigate }) {
   const stats = [
     {
       id: 'balance',
-      title: 'Saldo total',
-      value: maskValue(formatCurrency(balance), hideValues),
+      title: 'Saldo do mês',
+      value: maskValue(formatCurrency(monthlyBalance), hideValues),
+      hint: `Acumulado: ${maskValue(formatCurrency(balance), hideValues)}`,
       type: 'balance'
     },
     {
       id: 'income',
       title: 'Receitas do mês',
       value: maskValue(formatCurrency(monthlyTotalIncome), hideValues),
+      hint: formatComparison(monthlyTotalIncome, previousMonthData.income),
       type: 'income'
     },
     {
       id: 'expense',
       title: 'Despesas do mês',
       value: maskValue(formatCurrency(monthlyTotalExpense), hideValues),
+      hint: formatComparison(monthlyTotalExpense, previousMonthData.expense),
       type: 'expense'
     },
     {
       id: 'investment',
       title: 'Investimentos do mês',
-      value: maskValue(formatCurrency(monthlyTotalInvestment), hideValues),
+      value: maskValue(formatCurrency(monthlyInvestmentTotal), hideValues),
+      hint: `Total investido: ${maskValue(formatCurrency(portfolioNetInvested), hideValues)}${previousMonthData.investment > 0 ? ` · ${formatComparison(monthlyInvestmentTotal, previousMonthData.investment)}` : ''}`,
       type: 'investment'
     }
   ]
+
+  const recentTransactions = useMemo(() => (
+    [...transactions]
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+      .slice(0, 6)
+  ), [transactions])
+
+  const getCategoryName = (categoryId) =>
+    categories.find(category => category.id === categoryId)?.name || 'Sem categoria'
 
   useEffect(() => {
     if (!seletorAberto) return
@@ -205,6 +240,46 @@ function Dashboard({ onNavigate }) {
       setMesSelecionado(savedTransaction.date.slice(0, 7))
     }
     notify('Movimentação salva com sucesso.')
+  }
+
+  useEffect(() => {
+    const handleCommand = (event) => {
+      if (event.detail?.id === 'new-transaction') setIsTransactionModalOpen(true)
+    }
+    window.addEventListener('monevo:command', handleCommand)
+    return () => window.removeEventListener('monevo:command', handleCommand)
+  }, [])
+
+  const handleToggleBill = async (bill) => {
+    if (busyBillId) return
+
+    setBusyBillId(bill.id)
+    const willBePaid = bill.status !== 'paid'
+
+    try {
+      const result = await dataService.recurringBills.toggleOccurrencePaid(
+        bill.billId,
+        bill.dueDate,
+        willBePaid
+      )
+
+      if (!willBePaid) {
+        notify(result?.message || 'Pagamento desmarcado.', { tone: 'info' })
+      } else {
+        notify(
+          result?.created
+            ? 'Pagamento registrado e despesa criada em Movimentações.'
+            : 'Pagamento já registrado; nenhuma nova despesa foi criada.',
+          { tone: 'success' }
+        )
+      }
+
+      reload()
+    } catch (toggleError) {
+      notify(toggleError?.message || 'Não foi possível atualizar o pagamento.', { tone: 'error' })
+    } finally {
+      setBusyBillId(null)
+    }
   }
 
   const mesAtual = MESES[Number(mesSelecionado.split('-')[1]) - 1]
@@ -320,7 +395,7 @@ function Dashboard({ onNavigate }) {
       </div>
 
       {error && <ErrorState message={error.message} onRetry={reload} />}
-      {!error && loading && !data && <LoadingState />}
+      {!error && loading && !data && <CardsSkeleton count={4} />}
 
       {data && (
         <>
@@ -330,12 +405,14 @@ function Dashboard({ onNavigate }) {
                 key={stat.id}
                 title={stat.title}
                 value={stat.value}
+                hint={stat.hint}
                 type={stat.type}
               />
             ))}
           </section>
 
-          <section className="section" aria-labelledby="budget-title">
+          <div className="dashboard-main-grid">
+      <section className="section" aria-labelledby="budget-title">
             <div className="section-header">
               <h2 id="budget-title" className="section-title">Resumo do orçamento</h2>
             </div>
@@ -358,12 +435,66 @@ function Dashboard({ onNavigate }) {
             />
           </section>
 
+          </div>
+
           <section className="section" aria-labelledby="bills-title">
             <RecurringBills
               bills={upcomingBills}
               currencyFormatter={formatCurrency}
               onManage={() => onNavigate?.('recurring-bills')}
+              onTogglePaid={handleToggleBill}
+              busyId={busyBillId}
             />
+          </section>
+
+          <section className="section" aria-labelledby="recent-title">
+            <div className="section-header">
+              <h2 id="recent-title" className="section-title">Movimentações recentes</h2>
+              <Button variant="ghost" size="sm" onClick={() => onNavigate?.('transactions')}>
+                Ver todas
+              </Button>
+            </div>
+
+            {recentTransactions.length === 0 ? (
+              <div className="empty-state">
+                <h3 className="empty-state-title">Nenhuma movimentação</h3>
+                <p className="empty-state-description">
+                  Registre receitas e despesas para acompanhar seu histórico.
+                </p>
+                <Button variant="primary" onClick={() => setIsTransactionModalOpen(true)}>
+                  Nova movimentação
+                </Button>
+              </div>
+            ) : (
+              <div className="table-container">
+                <table className="table">
+                  <caption className="sr-only">Movimentações recentes</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Data</th>
+                      <th scope="col">Descrição</th>
+                      <th scope="col">Categoria</th>
+                      <th scope="col">Tipo</th>
+                      <th scope="col" style={{ textAlign: 'right' }}>Valor</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recentTransactions.map(transaction => (
+                      <tr key={transaction.id}>
+                        <td>{formatDate(transaction.date)}</td>
+                        <td>{transaction.description}</td>
+                        <td>{getCategoryName(transaction.categoryId)}</td>
+                        <td><TypeBadge type={transaction.type} /></td>
+                        <td style={{ textAlign: 'right' }} className={`transaction-value-${transaction.type}`}>
+                          {transaction.type === 'income' ? '+' : transaction.type === 'expense' ? '-' : ''}
+                          {maskValue(formatCurrency(transaction.amount), hideValues)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         </>
       )}

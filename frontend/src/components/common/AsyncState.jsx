@@ -4,9 +4,10 @@ import { Card } from './Card'
 
 export function LoadingState({ label = 'Carregando dados…' }) {
   return (
-    <p role="status" aria-live="polite" className="form-hint" style={{ padding: '24px 0' }}>
-      {label}
-    </p>
+    <div className="state-loading" role="status" aria-live="polite">
+      <span className="state-spinner" aria-hidden="true" />
+      <p>{label}</p>
+    </div>
   )
 }
 

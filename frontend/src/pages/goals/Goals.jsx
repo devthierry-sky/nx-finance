@@ -11,7 +11,7 @@ import {
   CardContent,
   Badge,
   useFeedback,
-  LoadingState,
+  CardsSkeleton,
   ErrorState
 } from '../../components/common'
 import { useAsyncData } from '../../hooks/useAsyncData'
@@ -199,7 +199,7 @@ function Goals() {
         </div>
 
         {loading && !data ? (
-          <LoadingState />
+          <CardsSkeleton count={4} />
         ) : goalsWithProgress.length === 0 ? (
           <Card className="empty-state">
             <div className="empty-state-icon" aria-hidden="true">
@@ -214,49 +214,42 @@ function Goals() {
             </Button>
           </Card>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '20px' }}>
+          <div className="goal-grid">
             {goalsWithProgress.map((goal) => {
               const category = goal.categoryId ? getCategory(goal.categoryId) : null
               const daysRemaining = getDaysRemaining(goal.deadline)
               const isOverdue = daysRemaining < 0 && !goal.isCompleted
 
               return (
-                <Card key={goal.id} className="card-hover">
+                <Card key={goal.id} className="card-hover goal-card">
                   <div className="card-header">
-                    <h3 className="card-title">{goal.name}</h3>
-                    <div style={{ display: 'flex', gap: '8px' }}>
+                    <div>
+                      <h3 className="card-title">{goal.name}</h3>
+                      {category && <Badge variant="info" size="sm">{category.name}</Badge>}
+                    </div>
+                    <div className="table-actions">
                       <Button variant="ghost" size="sm" onClick={() => handleOpenModal(goal)}>
                         Editar
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => handleDelete(goal.id)}>
+                      <Button variant="ghost" size="sm" className="btn-danger-ghost" onClick={() => handleDelete(goal.id)}>
                         Excluir
                       </Button>
                     </div>
                   </div>
                   <CardContent>
-                    {category && (
-                      <Badge variant="info" style={{ marginBottom: '16px' }}>
-                        {category.name}
-                      </Badge>
-                    )}
-
-                    <div className="progress" style={{ marginBottom: '12px' }}>
+                    <div className="progress">
                       <div
                         className={`progress-fill ${goal.isCompleted ? 'normal' : goal.percentage >= 80 ? 'warning' : 'normal'}`}
                         style={{ width: `${Math.min(goal.percentage, 100)}%` }}
                       ></div>
                     </div>
 
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                      <span style={{ color: 'var(--color-text-secondary)', fontSize: '14px' }}>
-                        {formatCurrency(goal.currentAmount)} / {formatCurrency(goal.targetAmount)}
-                      </span>
-                      <span style={{ fontWeight: 600, fontSize: '16px' }}>
-                        {goal.percentage}%
-                      </span>
+                    <div className="goal-card-values">
+                      <span>{formatCurrency(goal.currentAmount)} de {formatCurrency(goal.targetAmount)}</span>
+                      <strong>{goal.percentage}%</strong>
                     </div>
 
-                    <div style={{ display: 'flex', gap: '16px', fontSize: '13px', color: 'var(--color-text-secondary)' }}>
+                    <div className="goal-card-meta">
                       <span>Prazo: {formatDate(goal.deadline)}</span>
                       <span style={{ color: goal.isCompleted ? 'var(--color-success)' : isOverdue ? 'var(--color-danger)' : 'var(--color-warning)' }}>
                         {goal.isCompleted
@@ -268,8 +261,8 @@ function Goals() {
                     </div>
 
                     {goal.isCompleted && (
-                      <div style={{ marginTop: '16px', padding: '12px', background: 'var(--color-success-subtle)', borderRadius: '8px', textAlign: 'center', border: '1px solid var(--color-success-border)' }}>
-                        <span style={{ color: 'var(--color-success)', fontWeight: 600 }}>Meta alcançada</span>
+                      <div className="goal-completed">
+                        <span>Meta alcançada</span>
                       </div>
                     )}
                   </CardContent>

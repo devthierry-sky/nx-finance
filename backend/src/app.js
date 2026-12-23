@@ -7,6 +7,9 @@ import recurringBillRoutes from './routes/recurringBillRoutes.js'
 import budgetRoutes from './routes/budgetRoutes.js'
 import goalRoutes from './routes/goalRoutes.js'
 import investmentRoutes from './routes/investmentRoutes.js'
+import investmentIncomeRoutes from './routes/investmentIncomeRoutes.js'
+import investmentAllocationRoutes from './routes/investmentAllocationRoutes.js'
+import marketDataRoutes from './routes/marketDataRoutes.js'
 import maintenanceRoutes from './routes/maintenanceRoutes.js'
 import {
   createRateLimiter,
@@ -69,6 +72,9 @@ app.use('/api/recurring-bills', recurringBillRoutes)
 app.use('/api/budgets', budgetRoutes)
 app.use('/api/goals', goalRoutes)
 app.use('/api/investments', investmentRoutes)
+app.use('/api/investment-incomes', investmentIncomeRoutes)
+app.use('/api/investment-allocation-targets', investmentAllocationRoutes)
+app.use('/api/market-data', marketDataRoutes)
 
 app.get('/api/health', async (req, res) => {
   try {

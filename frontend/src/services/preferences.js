@@ -21,3 +21,15 @@ export function savePreferences(settings) {
     JSON.stringify({ ...current, ...settings })
   )
 }
+
+/**
+ * Aplica preferências visuais no <html>. Densidade e tamanho de fonte são
+ * preferências de interface (não dados financeiros).
+ */
+export function applyUiPreferences(settings = readPreferences()) {
+  const root = document.documentElement
+  root.dataset.density = settings.density === 'compact' ? 'compact' : 'comfortable'
+  root.dataset.fontSize = ['small', 'medium', 'large'].includes(settings.fontSize)
+    ? settings.fontSize
+    : 'medium'
+}

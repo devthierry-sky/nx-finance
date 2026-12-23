@@ -3,7 +3,7 @@ import '../../App.css'
 
 function BudgetProgress({ budgets, totalLimit, totalSpent, currencyFormatter }) {
   const overallPercentage = totalLimit > 0 ? Math.round((totalSpent / totalLimit) * 100) : 0
-  const overallStatus = overallPercentage >= 100 ? 'danger' : overallPercentage >= 80 ? 'warning' : 'normal'
+  const overallStatus = overallPercentage >= 80 ? 'danger' : overallPercentage >= 50 ? 'warning' : 'normal'
   const totalRemaining = totalLimit - totalSpent
 
   return (
@@ -24,8 +24,12 @@ function BudgetProgress({ budgets, totalLimit, totalSpent, currencyFormatter }) 
               <span className="budget-info-value">{currencyFormatter(totalRemaining)}</span>
             </div>
           </div>
-          <div className="budget-progress-bar">
-            <div className="progress">
+          <div className="budget-progress-block">
+            <div className="budget-progress-labels">
+              <span>Consumo do orçamento</span>
+              <strong className={overallStatus}>{overallPercentage}%</strong>
+            </div>
+            <div className="progress budget-progress">
               <div
                 className={`progress-fill ${overallStatus}`}
                 style={{ width: `${Math.min(overallPercentage, 100)}%` }}
@@ -47,7 +51,7 @@ function BudgetProgress({ budgets, totalLimit, totalSpent, currencyFormatter }) 
               <div className="budget-detail-header">
                 <h3 className="budget-detail-title">{budget.categoryName}</h3>
                 <span className={`budget-detail-alert ${budget.status === 'normal' ? '' : budget.status}`}>
-                  {budget.percentage >= 100 ? 'Limite excedido' : budget.percentage >= 80 ? 'Acima de 80%' : ''}
+                  {budget.percentage >= 100 ? 'Limite excedido' : budget.percentage >= 80 ? 'Próximo do limite' : ''}
                 </span>
               </div>
               <div className="budget-detail-stats">
@@ -61,7 +65,11 @@ function BudgetProgress({ budgets, totalLimit, totalSpent, currencyFormatter }) 
                 </div>
               </div>
               <div className="budget-detail-progress">
-                <div className="progress">
+                <div className="budget-detail-progress-labels">
+                  <span>Consumo do limite</span>
+                  <strong className={budget.status}>{budget.percentage}%</strong>
+                </div>
+                <div className="progress budget-detail-progress-bar">
                   <div
                     className={`progress-fill ${budget.status}`}
                     style={{ width: `${Math.min(budget.percentage, 100)}%` }}

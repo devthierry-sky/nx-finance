@@ -10,7 +10,7 @@ import {
   readMigrationStatus,
   resetServerData
 } from '../../services/backupService'
-import { readPreferences, savePreferences } from '../../services/preferences'
+import { readPreferences, savePreferences, applyUiPreferences } from '../../services/preferences'
 import {
   Button,
   Input,
@@ -29,7 +29,12 @@ const ENTITY_LABELS = {
   recurringBillOccurrences: 'Ocorrências recorrentes',
   transactions: 'Movimentações',
   budgets: 'Orçamentos',
-  goals: 'Metas'
+  goals: 'Metas',
+  investmentTransactions: 'Operações de investimento',
+  investmentIncomes: 'Proventos',
+  investmentPriceHistory: 'Histórico de preços',
+  investmentBenchmarkHistory: 'Indicadores de mercado',
+  investmentAllocationTargets: 'Alocação ideal'
 }
 
 function downloadJson(data, filename) {
@@ -124,6 +129,8 @@ function ReconciliationReport({ reconciliation }) {
 function Settings() {
   const { confirm, notify } = useFeedback()
   const [monthlyLimit, setMonthlyLimit] = useState(2000)
+  const [density, setDensity] = useState('comfortable')
+  const [fontSize, setFontSize] = useState('medium')
   const [isDataModalOpen, setIsDataModalOpen] = useState(false)
   const [exportData, setExportData] = useState('')
   const [isExporting, setIsExporting] = useState(false)
@@ -145,6 +152,8 @@ function Settings() {
   const loadSettings = () => {
     const settings = readPreferences()
     setMonthlyLimit(Number(settings.monthlyLimit) || 2000)
+    setDensity(settings.density === 'compact' ? 'compact' : 'comfortable')
+    setFontSize(['small', 'medium', 'large'].includes(settings.fontSize) ? settings.fontSize : 'medium')
   }
 
   useEffect(() => {
@@ -153,7 +162,9 @@ function Settings() {
   }, [])
 
   const saveSettings = () => {
-    savePreferences({ monthlyLimit })
+    const settings = { monthlyLimit, density, fontSize }
+    savePreferences(settings)
+    applyUiPreferences(settings)
     notify('Configurações salvas com sucesso.')
   }
 
@@ -359,6 +370,25 @@ function Settings() {
                 onChange={(e) => setMonthlyLimit(Number(e.target.value) || 0)}
                 placeholder="Ex: 2000.00"
               />
+              <Select
+                label="Densidade da interface"
+                value={density}
+                onChange={(e) => setDensity(e.target.value)}
+                options={[
+                  { value: 'comfortable', label: 'Confortável' },
+                  { value: 'compact', label: 'Compacta' }
+                ]}
+              />
+              <Select
+                label="Tamanho da fonte"
+                value={fontSize}
+                onChange={(e) => setFontSize(e.target.value)}
+                options={[
+                  { value: 'small', label: 'Pequena' },
+                  { value: 'medium', label: 'Média' },
+                  { value: 'large', label: 'Grande' }
+                ]}
+              />
             </div>
           </CardContent>
         </Card>
@@ -401,6 +431,7 @@ function Settings() {
                     onChange={handleImportFile}
                     style={{ display: 'none' }}
                     id="import-file"
+                    aria-label="Selecionar arquivo de backup"
                   />
                 </div>
               </div>

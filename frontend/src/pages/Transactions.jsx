@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { FileSpreadsheet, FileText, Search, X, Filter, SlidersHorizontal } from 'lucide-react'
 import { dataService } from '../services/dataService'
 import { applyTransactionFilters, createDefaultFilters, getAvailableCategories, calculateTransactionSummary, getAvailablePeriods, hasActiveFilters, resetFilters, TRANSACTION_TYPES, SORT_OPTIONS } from '../services/transactionFilters'
@@ -9,13 +9,15 @@ import {
   TypeBadge,
   Badge,
   useFeedback,
-  LoadingState,
+  TableSkeleton,
   ErrorState
 } from '../components/common'
 import { TransactionFormModal } from '../components/transactions/TransactionFormModal'
 import { ExcelExportModal } from '../components/transactions/ExcelExportModal'
 import { useValueVisibility, maskValue } from '../context/ValueVisibilityContext'
 import { useAsyncData } from '../hooks/useAsyncData'
+import { usePersistentState } from '../hooks/usePersistentState'
+import { useMonth } from '../context/MonthContext'
 import '../App.css'
 
 const EMPTY_DATA = { transactions: [], categories: [] }
@@ -32,7 +34,8 @@ function Transactions({ onNavigate }) {
   }, [])
   const transactions = data?.transactions ?? EMPTY_DATA.transactions
   const categories = data?.categories ?? EMPTY_DATA.categories
-  const [filters, setFilters] = useState(() => createDefaultFilters())
+  const [filters, setFilters] = usePersistentState('transactions:filters', createDefaultFilters)
+  const { month, setMonth } = useMonth()
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isExportModalOpen, setIsExportModalOpen] = useState(false)
   const [editingTransaction, setEditingTransaction] = useState(null)
@@ -40,44 +43,64 @@ function Transactions({ onNavigate }) {
 
   const loadData = reload
 
+  useEffect(() => {
+    const handleCommand = (event) => {
+      if (event.detail?.id !== 'new-transaction') return
+      setEditingTransaction(null)
+      setIsModalOpen(true)
+    }
+    window.addEventListener('monevo:command', handleCommand)
+    return () => window.removeEventListener('monevo:command', handleCommand)
+  }, [])
+
+  // O mês vem do contexto global; o restante dos filtros é local.
+  const effectiveFilters = useMemo(
+    () => ({ ...filters, monthYear: month }),
+    [filters, month]
+  )
+
   // Centralized filter logic
   const filteredTransactions = useMemo(() => {
-    return applyTransactionFilters(transactions, filters, categories)
-  }, [transactions, filters, categories])
+    return applyTransactionFilters(transactions, effectiveFilters, categories)
+  }, [transactions, effectiveFilters, categories])
 
   const availableCategories = useMemo(() => {
     return getAvailableCategories(categories, filters.type)
   }, [categories, filters.type])
 
   const summary = useMemo(() => {
-    const monthTransactions = transactions.filter(t => t.date.startsWith(filters.monthYear))
+    const monthTransactions = transactions.filter(t => t.date.startsWith(month))
     return calculateTransactionSummary(monthTransactions)
-  }, [transactions, filters.monthYear])
+  }, [transactions, month])
 
   const availablePeriods = useMemo(() => {
     const periods = new Set(getAvailablePeriods(transactions))
-    // O mês corrente (padrão do filtro) e o mês selecionado precisam existir
-    // no seletor mesmo sem movimentações.
+    // O mês corrente e o mês selecionado precisam existir no seletor mesmo
+    // sem movimentações.
     periods.add(getCurrentMonthYear())
-    if (filters.monthYear) periods.add(filters.monthYear)
+    if (month) periods.add(month)
     return [...periods].sort((a, b) => b.localeCompare(a))
-  }, [transactions, filters.monthYear])
+  }, [transactions, month])
 
   const activeFiltersCount = useMemo(() => {
-    return hasActiveFilters(filters)
-  }, [filters])
+    return hasActiveFilters(effectiveFilters)
+  }, [effectiveFilters])
 
   const updateFilter = useCallback((key, value) => {
+    if (key === 'monthYear') {
+      setMonth(value)
+      return
+    }
     setFilters(prev => ({ ...prev, [key]: value }))
-  }, [])
+  }, [setMonth])
 
   const handleClearSearch = useCallback(() => {
     setFilters(prev => ({ ...prev, search: '' }))
   }, [])
 
   const handleClearAllFilters = useCallback(() => {
-    setFilters(prev => resetFilters(prev))
-  }, [])
+    setFilters(prev => ({ ...resetFilters(prev), monthYear: month }))
+  }, [month])
 
   const handleSort = useCallback((field) => {
     setFilters(prev => {
@@ -149,7 +172,7 @@ function Transactions({ onNavigate }) {
             <label htmlFor="transaction-month" className="filter-label">Período</label>
             <select
               id="transaction-month"
-              value={filters.monthYear}
+              value={month}
               onChange={(e) => updateFilter('monthYear', e.target.value)}
               className="form-select"
               style={{ width: 'auto', minWidth: '180px' }}
@@ -358,7 +381,7 @@ function Transactions({ onNavigate }) {
         </div>
 
         {loading && !data ? (
-          <LoadingState />
+          <TableSkeleton rows={6} columns={5} />
         ) : filteredTransactions.length === 0 ? (
           <Card className="empty-state">
             <div className="empty-state-icon" aria-hidden="true">
@@ -391,20 +414,21 @@ function Transactions({ onNavigate }) {
         ) : (
           <div className="table-container">
             <table className="table" role="table">
+              <caption className="sr-only">Histórico de movimentações</caption>
               <thead>
                 <tr>
-                  <th onClick={() => handleSort('date')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <th scope="col" onClick={() => handleSort('date')} style={{ cursor: 'pointer', userSelect: 'none' }}>
                     Data {getSortIcon('date')}
                   </th>
-                  <th onClick={() => handleSort('description')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <th scope="col" onClick={() => handleSort('description')} style={{ cursor: 'pointer', userSelect: 'none' }}>
                     Descrição {getSortIcon('description')}
                   </th>
-                  <th>Categoria</th>
-                  <th>Tipo</th>
-                  <th onClick={() => handleSort('amount')} style={{ cursor: 'pointer', userSelect: 'none', textAlign: 'right' }}>
+                  <th scope="col">Categoria</th>
+                  <th scope="col">Tipo</th>
+                  <th scope="col" onClick={() => handleSort('amount')} style={{ cursor: 'pointer', userSelect: 'none', textAlign: 'right' }}>
                     Valor {getSortIcon('amount')}
                   </th>
-                  <th style={{ width: '100px' }}>Ações</th>
+                  <th scope="col" style={{ width: '100px' }}>Ações</th>
                 </tr>
               </thead>
               <tbody>
@@ -481,13 +505,16 @@ function Transactions({ onNavigate }) {
         isOpen={isModalOpen}
         onClose={handleCloseModal}
         transaction={editingTransaction}
-        onSaved={loadData}
+        onSaved={(saved) => {
+          if (saved?.date) setMonth(saved.date.slice(0, 7))
+          loadData()
+        }}
       />
 
       <ExcelExportModal
         isOpen={isExportModalOpen}
         onClose={() => setIsExportModalOpen(false)}
-        initialMonthYear={filters.monthYear}
+        initialMonthYear={month}
         transactions={transactions}
         categories={categories}
       />

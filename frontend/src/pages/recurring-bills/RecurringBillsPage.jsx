@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CalendarClock } from 'lucide-react'
+import { CalendarClock, Check, Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import { dataService } from '../../services/dataService'
 import { getNextOccurrenceForBill, getUpcomingOccurrences } from '../../services/recurringOccurrences'
 import { formatCurrency, formatDate } from '../../utils/formatters'
@@ -13,7 +13,7 @@ import {
   Badge,
   StatusBadge,
   useFeedback,
-  LoadingState,
+  CardsSkeleton,
   ErrorState
 } from '../../components/common'
 import { useAsyncData } from '../../hooks/useAsyncData'
@@ -362,7 +362,7 @@ function RecurringBillsPage() {
       {error && <ErrorState message={error.message} onRetry={reload} />}
 
       {loading && !data ? (
-        <LoadingState />
+        <CardsSkeleton count={4} />
       ) : bills.length === 0 ? (
         <Card className="empty-state">
           <div className="empty-state-icon" aria-hidden="true">
@@ -436,13 +436,18 @@ function RecurringBillsPage() {
                           onClick={() => handleToggleNext(bill)}
                           disabled={Boolean(busyOccurrence)}
                         >
+                          {nextOccurrence.status === 'paid'
+                            ? <RotateCcw size={14} strokeWidth={2} aria-hidden="true" />
+                            : <Check size={14} strokeWidth={2} aria-hidden="true" />}
                           {nextOccurrence.status === 'paid' ? 'Desmarcar pagamento' : 'Marcar como pago'}
                         </Button>
                       )}
                       <Button variant="ghost" size="sm" onClick={() => handleOpenModal(bill)}>
+                        <Pencil size={14} strokeWidth={2} aria-hidden="true" />
                         Editar
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => handleDelete(bill.id)}>
+                      <Button variant="ghost" size="sm" className="btn-danger-ghost" onClick={() => handleDelete(bill.id)}>
+                        <Trash2 size={14} strokeWidth={2} aria-hidden="true" />
                         Excluir
                       </Button>
                     </div>
@@ -476,14 +481,15 @@ function RecurringBillsPage() {
             ) : (
               <div className="table-container">
                 <table className="table">
+                  <caption className="sr-only">Próximos vencimentos de contas recorrentes</caption>
                   <thead>
                     <tr>
-                      <th>Vencimento</th>
-                      <th>Conta</th>
-                      <th>Categoria</th>
-                      <th>Valor</th>
-                      <th>Status</th>
-                      <th style={{ width: '210px' }}>Ações</th>
+                      <th scope="col">Vencimento</th>
+                      <th scope="col">Conta</th>
+                      <th scope="col">Categoria</th>
+                      <th scope="col">Valor</th>
+                      <th scope="col">Status</th>
+                      <th scope="col" style={{ width: '210px' }}>Ações</th>
                     </tr>
                   </thead>
                   <tbody>
