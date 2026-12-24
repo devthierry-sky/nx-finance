@@ -7,10 +7,9 @@ import StatCard from '../components/dashboard/StatCard'
 import RecurringBills from '../components/recurring-bills/RecurringBills'
 import BudgetProgress from '../components/dashboard/BudgetProgress'
 import ExpenseChart from '../components/dashboard/ExpenseChart'
-import { Button, useFeedback, HelpModal, CardsSkeleton, ErrorState, TypeBadge } from '../components/common'
+import { Button, useFeedback, CardsSkeleton, ErrorState, TypeBadge } from '../components/common'
 import { TransactionFormModal } from '../components/transactions/TransactionFormModal'
 import { useValueVisibility, maskValue } from '../context/ValueVisibilityContext'
-import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts'
 import { useAsyncData } from '../hooks/useAsyncData'
 import { useMonth } from '../context/MonthContext'
 import '../App.css'
@@ -33,21 +32,9 @@ function Dashboard({ onNavigate }) {
     Number(mesSelecionado.split('-')[0])
   )
   const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false)
-  const [isHelpOpen, setIsHelpOpen] = useState(false)
   const [busyBillId, setBusyBillId] = useState(null)
 
   const seletorRef = useRef(null)
-
-  // Global keyboard shortcuts
-  useKeyboardShortcuts({
-    onNewTransaction: () => setIsTransactionModalOpen(true),
-    onSearch: () => {
-      // Focus the month selector as a simple search trigger
-      seletorRef.current?.querySelector('button')?.focus()
-      setSeletorAberto(true)
-    },
-    onToggleHelp: () => setIsHelpOpen(true),
-  })
 
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
     const [transactions, budgets, categories, bills, investmentOverview] = await Promise.all([
@@ -308,7 +295,7 @@ function Dashboard({ onNavigate }) {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setIsHelpOpen(true)}
+            onClick={() => window.dispatchEvent(new CustomEvent('monevo:command', { detail: { id: 'open-help' } }))}
             aria-label="Atalhos de teclado"
             title="Atalhos de teclado (Shift+?)"
           >
@@ -504,11 +491,6 @@ function Dashboard({ onNavigate }) {
         isOpen={isTransactionModalOpen}
         onClose={() => setIsTransactionModalOpen(false)}
         onSaved={handleTransactionSaved}
-      />
-
-      <HelpModal
-        isOpen={isHelpOpen}
-        onClose={() => setIsHelpOpen(false)}
       />
     </div>
   )

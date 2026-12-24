@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Menu } from 'lucide-react'
 import { Sidebar } from './Sidebar'
-import { CommandPalette } from '../common/CommandPalette'
+import { CommandPalette, HelpModal } from '../common'
 import { useValueVisibility } from '../../context/ValueVisibilityContext'
+import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts'
 import '../../App.css'
 
 export function MainLayout({ children, activePage, onNavigate }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [commandOpen, setCommandOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const { hideValues, toggleHideValues } = useValueVisibility()
 
   // Close mobile sidebar on resize to desktop
@@ -20,18 +22,6 @@ export function MainLayout({ children, activePage, onNavigate }) {
     }
     window.addEventListener('resize', handleResize)
     return () => window.removeEventListener('resize', handleResize)
-  }, [])
-
-  // Atalho global da paleta de comandos.
-  useEffect(() => {
-    const handleKeyDown = (event) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault()
-        setCommandOpen(open => !open)
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
   const runAction = (action) => {
@@ -55,6 +45,21 @@ export function MainLayout({ children, activePage, onNavigate }) {
       }, 150)
     }
   }
+
+  useKeyboardShortcuts({
+    onSearch: () => setCommandOpen(open => !open),
+    onNewTransaction: () => runAction('new-transaction'),
+    onToggleHelp: () => setHelpOpen(true)
+  })
+
+  // Permite que páginas (ex.: botão de ajuda do Dashboard) abram a ajuda global.
+  useEffect(() => {
+    const handleCommand = (event) => {
+      if (event.detail?.id === 'open-help') setHelpOpen(true)
+    }
+    window.addEventListener('monevo:command', handleCommand)
+    return () => window.removeEventListener('monevo:command', handleCommand)
+  }, [])
 
   return (
     <div className="app-layout">
@@ -104,6 +109,11 @@ export function MainLayout({ children, activePage, onNavigate }) {
         }}
         onAction={runAction}
         hideValues={hideValues}
+      />
+
+      <HelpModal
+        isOpen={helpOpen}
+        onClose={() => setHelpOpen(false)}
       />
     </div>
   )
