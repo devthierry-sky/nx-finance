@@ -6,13 +6,24 @@ import { ValueVisibilityProvider } from './context/ValueVisibilityContext'
 import { MonthProvider } from './context/MonthContext'
 import { useSession } from './context/sessionContext'
 import PageContent from './pages/PageContent'
-import { LoginPage } from './pages/auth'
+import { LoginPage, LegacyMigrationWizard } from './pages/auth'
 import { LandingPage, LegalPage } from './pages/public'
 
 // Rotas públicas (não exigem autenticação)
-const PUBLIC_PATHS = ['/', '/entrar', '/planos', '/termos', '/privacidade', '/lgpd']
+const PUBLIC_PATHS = ['/', '/entrar', '/planos', '/termos', '/privacidade', '/lgpd', '/onboarding']
 
 const LEGAL_PATHS = ['/termos', '/privacidade', '/lgpd']
+
+const LEGACY_KEYS = [
+  'monevo_categories',
+  'monevo_investments',
+  'monevo_recurring_bills',
+  'monevo_transactions',
+  'monevo_budgets',
+  'monevo_goals',
+  'monevo_settings',
+  'monevo_hide_values'
+]
 
 function isPublicPath(pathname) {
   return PUBLIC_PATHS.includes(pathname)
@@ -69,6 +80,25 @@ export function App() {
     const returnTo = pathname === '/' ? '/' : pathname
     window.location.href = `/entrar?returnTo=${encodeURIComponent(returnTo)}`
     return null
+  }
+
+  // Se há dados legados no localStorage e ainda não fez onboarding, redireciona
+  const hasLegacy = (() => {
+    try {
+      return LEGACY_KEYS.some((k) => Boolean(localStorage.getItem(k)))
+    } catch { return false }
+  })()
+
+  if (hasLegacy && pathname !== '/onboarding') {
+    window.location.href = '/onboarding'
+    return null
+  }
+
+  // Rota de onboarding de migração (apenas autenticado)
+  if (pathname === '/onboarding') {
+    return <LegacyMigrationWizard onComplete={() => {
+      window.location.href = '/app'
+    }} />
   }
 
   // Autenticado: mostra o app.
