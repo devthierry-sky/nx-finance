@@ -1,21 +1,88 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Eye, EyeOff, HelpCircle } from 'lucide-react'
 import { dataService } from '../services/dataService'
-import { getUpcomingOccurrences } from '../services/recurringOccurrences'
-import { formatCurrency, formatDate, getMonthName } from '../utils/formatters'
-import StatCard from '../components/dashboard/StatCard'
-import DashboardPeriodToolbar from '../components/dashboard/DashboardPeriodToolbar'
-import RecurringBills from '../components/recurring-bills/RecurringBills'
-import BudgetProgress from '../components/dashboard/BudgetProgress'
-import ExpenseChart from '../components/dashboard/ExpenseChart'
-import { Button, useFeedback, CardsSkeleton, ErrorState, TypeBadge } from '../components/common'
-import { TransactionFormModal } from '../components/transactions/TransactionFormModal'
-import { useValueVisibility, maskValue } from '../context/ValueVisibilityContext'
 import { useAsyncData } from '../hooks/useAsyncData'
 import { useMonth } from '../context/MonthContext'
+import { useValueVisibility, maskValue } from '../context/ValueVisibilityContext'
+import { formatCurrency, getMonthName } from '../utils/formatters'
+import { getBalance, getBudgetProgress, getExpensesByCategory } from '../services/calculations'
+import { buildDashboardInsights } from '../services/dashboardInsights'
+import {
+  getComparison,
+  getMonthTotals,
+  getMonthlyTrend,
+  getRecentTransactionsForMonth,
+  getSavingsRate,
+  getTrendTone,
+  shiftMonth
+} from '../services/dashboardSummary'
+import { getUpcomingOccurrences } from '../services/recurringOccurrences'
+import { createDefaultFilters, createDrillDownFilters } from '../services/transactionFilters'
+import { readSessionState, writeSessionState } from '../services/uiState'
+import StatCard from '../components/dashboard/StatCard'
+import AnimatedCurrency from '../components/dashboard/AnimatedCurrency'
+import DashboardInsights from '../components/dashboard/DashboardInsights'
+import DashboardPeriodToolbar from '../components/dashboard/DashboardPeriodToolbar'
+import DashboardSkeleton from '../components/dashboard/DashboardSkeleton'
+import BudgetProgress from '../components/dashboard/BudgetProgress'
+import ExpenseChart from '../components/dashboard/ExpenseChart'
+import MonthlyTrendChart from '../components/dashboard/MonthlyTrendChart'
+import GoalsWidget from '../components/dashboard/GoalsWidget'
+import PortfolioWidget from '../components/dashboard/PortfolioWidget'
+import RecentTransactions from '../components/dashboard/RecentTransactions'
+import RecurringBills from '../components/recurring-bills/RecurringBills'
+import { Button, useFeedback, ErrorState } from '../components/common'
+import { TransactionFormModal } from '../components/transactions/TransactionFormModal'
 import '../App.css'
 
-const EMPTY_DATA = { transactions: [], budgets: [], categories: [], bills: [], investmentOverview: {} }
+const EMPTY_DATA = {
+  transactions: [],
+  budgets: [],
+  categories: [],
+  bills: [],
+  goals: [],
+  investmentOverview: {}
+}
+
+function formatChangePercent(changePercent) {
+  const absolute = Math.abs(Number(changePercent) || 0)
+  const digits = Number.isInteger(absolute) ? 0 : 1
+  return `${absolute.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: 1 })}%`
+}
+
+function buildCardTrend(metric, comparison) {
+  if (comparison.direction === 'none') {
+    return {
+      direction: 'none',
+      tone: 'neutral',
+      label: comparison.label === 'Sem variação' ? 'Sem variação' : 'Sem base'
+    }
+  }
+
+  if (comparison.direction === 'flat') {
+    return {
+      direction: 'flat',
+      tone: 'neutral',
+      label: 'Estável'
+    }
+  }
+
+  return {
+    direction: comparison.direction,
+    tone: getTrendTone(metric, comparison.direction),
+    label: formatChangePercent(comparison.changePercent)
+  }
+}
+
+function comparisonHint(comparison, previousMonthLabel) {
+  const month = previousMonthLabel.toLowerCase()
+  if (comparison.direction === 'none') {
+    return comparison.label === 'Sem variação'
+      ? `Mesmo volume de ${month}`
+      : `Sem base em ${month}`
+  }
+  return `vs. ${month}`
+}
 
 function Dashboard({ onNavigate }) {
   const { notify } = useFeedback()
@@ -25,119 +92,82 @@ function Dashboard({ onNavigate }) {
   const [busyBillId, setBusyBillId] = useState(null)
 
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
-    const [transactions, budgets, categories, bills, investmentOverview] = await Promise.all([
+    const [transactions, budgets, categories, bills, goals, investmentOverview] = await Promise.all([
       dataService.transactions.getAll({ signal }),
       dataService.budgets.getAll({ signal }),
       dataService.categories.getAll({ signal }),
       dataService.recurringBills.getAll({ signal }),
+      dataService.goals.getAll({ signal }),
       dataService.investments.getOverview({ signal })
     ])
-    return { transactions, budgets, categories, bills, investmentOverview }
+    return { transactions, budgets, categories, bills, goals, investmentOverview }
   }, [])
 
   const transactions = data?.transactions ?? EMPTY_DATA.transactions
   const budgets = data?.budgets ?? EMPTY_DATA.budgets
   const categories = data?.categories ?? EMPTY_DATA.categories
   const bills = data?.bills ?? EMPTY_DATA.bills
+  const goals = data?.goals ?? EMPTY_DATA.goals
   const investmentOverview = data?.investmentOverview ?? EMPTY_DATA.investmentOverview
 
-  const refreshData = reload
+  const formatMoney = useCallback(
+    (value) => maskValue(formatCurrency(Number(value) || 0), hideValues),
+    [hideValues]
+  )
 
-  const transactionsOfMonth = useMemo(() => {
-    return transactions.filter((transaction) => {
-      return transaction.date.startsWith(mesSelecionado)
-    })
-  }, [transactions, mesSelecionado])
-
-  const monthlyIncomes = useMemo(() => {
-    return transactionsOfMonth.filter((transaction) => {
-      return transaction.type === 'income'
-    })
-  }, [transactionsOfMonth])
-
-  const monthlyExpenses = useMemo(() => {
-    return transactionsOfMonth.filter((transaction) => {
-      return transaction.type === 'expense'
-    })
-  }, [transactionsOfMonth])
-
-  const monthlyTotalIncome = useMemo(() => {
-    return monthlyIncomes.reduce((total, transaction) => {
-      return total + transaction.amount
-    }, 0)
-  }, [monthlyIncomes])
-
-  const monthlyTotalExpense = useMemo(() => {
-    return monthlyExpenses.reduce((total, transaction) => {
-      return total + transaction.amount
-    }, 0)
-  }, [monthlyExpenses])
-
-  // Regra centralizada no backend: compras + aportes do módulo de investimentos.
-  const monthlyInvestmentTotal = investmentOverview.summary?.monthlyTotals?.[mesSelecionado] ?? 0
-  const portfolioNetInvested = investmentOverview.summary?.netInvested ?? 0
-
-  const totalIncome = useMemo(() => {
-    return transactions
-      .filter((transaction) => transaction.type === 'income')
-      .reduce((total, transaction) => total + transaction.amount, 0)
-  }, [transactions])
-
-  const totalExpense = useMemo(() => {
-    return transactions
-      .filter((transaction) => transaction.type === 'expense')
-      .reduce((total, transaction) => total + transaction.amount, 0)
-  }, [transactions])
-
-  const balance = totalIncome - totalExpense
-  const monthlyBalance = monthlyTotalIncome - monthlyTotalExpense
-
-  const previousMonth = useMemo(() => {
-    const [year, month] = mesSelecionado.split('-').map(Number)
-    const date = new Date(year, month - 2, 1)
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
-  }, [mesSelecionado])
-
-  const previousMonthData = useMemo(() => {
-    const ofMonth = transactions.filter(transaction => transaction.date.startsWith(previousMonth))
-    return {
-      income: ofMonth.filter(transaction => transaction.type === 'income')
-        .reduce((sum, transaction) => sum + transaction.amount, 0),
-      expense: ofMonth.filter(transaction => transaction.type === 'expense')
-        .reduce((sum, transaction) => sum + transaction.amount, 0),
-      investment: investmentOverview.summary?.monthlyTotals?.[previousMonth] ?? 0
-    }
-  }, [transactions, previousMonth, investmentOverview])
-
+  const previousMonth = useMemo(() => shiftMonth(mesSelecionado, -1), [mesSelecionado])
   const previousMonthLabel = getMonthName(Number(previousMonth.split('-')[1]))
 
-  const formatComparison = (current, previous) => {
-    if (previous <= 0) return current > 0 ? 'Sem base no mês anterior' : 'Sem variação'
-    const change = ((current - previous) / previous) * 100
-    return `${change >= 0 ? '▲' : '▼'} ${Math.abs(change).toFixed(1)}% vs. ${previousMonthLabel}`
-  }
+  const monthlyTransactions = useMemo(
+    () => transactions.filter(transaction => String(transaction.date || '').startsWith(mesSelecionado)),
+    [transactions, mesSelecionado]
+  )
 
-  const budgetsOfMonth = useMemo(() => {
-    return budgets.filter(b => b.monthYear === mesSelecionado)
-  }, [budgets, mesSelecionado])
+  const monthlyExpenses = useMemo(
+    () => monthlyTransactions.filter(transaction => transaction.type === 'expense'),
+    [monthlyTransactions]
+  )
+
+  const monthlyTotals = useMemo(
+    () => getMonthTotals(transactions, mesSelecionado),
+    [transactions, mesSelecionado]
+  )
+
+  const previousMonthTotals = useMemo(
+    () => getMonthTotals(transactions, previousMonth),
+    [transactions, previousMonth]
+  )
+
+  const accumulatedBalance = useMemo(() => getBalance(transactions), [transactions])
+
+  const monthlyInvestmentTotal = Number(investmentOverview.summary?.monthlyTotals?.[mesSelecionado]) || 0
+  const previousMonthInvestmentTotal = Number(investmentOverview.summary?.monthlyTotals?.[previousMonth]) || 0
+  const portfolioNetInvested = Number(investmentOverview.summary?.netInvested) || 0
+
+  const savingsRate = getSavingsRate(monthlyTotals.income, monthlyTotals.balance)
+  const balanceComparison = getComparison(monthlyTotals.balance, previousMonthTotals.balance, previousMonthLabel)
+  const incomeComparison = getComparison(monthlyTotals.income, previousMonthTotals.income, previousMonthLabel)
+  const expenseComparison = getComparison(monthlyTotals.expense, previousMonthTotals.expense, previousMonthLabel)
+  const investmentComparison = getComparison(monthlyInvestmentTotal, previousMonthInvestmentTotal, previousMonthLabel)
+
+  const budgetsOfMonth = useMemo(
+    () => budgets.filter(budget => budget.monthYear === mesSelecionado),
+    [budgets, mesSelecionado]
+  )
 
   const budgetProgress = useMemo(() => {
-    return dataService.calculations.getBudgetProgress(
-      budgetsOfMonth,
-      monthlyExpenses,
-      categories
-    )
-  }, [budgetsOfMonth, monthlyExpenses, categories])
+    const progress = getBudgetProgress(budgetsOfMonth, monthlyTransactions, categories)
+    return [...progress].sort((a, b) => (Number(b.percentage) || 0) - (Number(a.percentage) || 0))
+  }, [budgetsOfMonth, monthlyTransactions, categories])
 
-  const totalBudgetLimit = budgetProgress.reduce((sum, b) => sum + b.limit, 0)
-  const totalBudgetSpent = budgetProgress.reduce((sum, b) => sum + b.spent, 0)
+  const totalBudgetLimit = budgetProgress.reduce((sum, budget) => sum + budget.limit, 0)
+  const totalBudgetSpent = budgetProgress.reduce((sum, budget) => sum + budget.spent, 0)
 
-  // Calculate reference date for the selected month
   const { referenceDate, monthEndDate } = useMemo(() => {
     const [refYear, refMonth] = mesSelecionado.split('-').map(Number)
     return {
       referenceDate: new Date(refYear, refMonth - 1, 1),
-      monthEndDate: new Date(refYear, refMonth, 0) // Last day of selected month
+      monthEndDate: new Date(refYear, refMonth, 0)
     }
   }, [mesSelecionado])
 
@@ -150,61 +180,84 @@ function Dashboard({ onNavigate }) {
     [bills, transactions, referenceDate, monthEndDate]
   )
 
-  const stats = [
-    {
-      id: 'balance',
-      title: 'Saldo do mês',
-      value: maskValue(formatCurrency(monthlyBalance), hideValues),
-      hint: `Acumulado: ${maskValue(formatCurrency(balance), hideValues)}`,
-      type: 'balance'
-    },
-    {
-      id: 'income',
-      title: 'Receitas do mês',
-      value: maskValue(formatCurrency(monthlyTotalIncome), hideValues),
-      hint: formatComparison(monthlyTotalIncome, previousMonthData.income),
-      type: 'income'
-    },
-    {
-      id: 'expense',
-      title: 'Despesas do mês',
-      value: maskValue(formatCurrency(monthlyTotalExpense), hideValues),
-      hint: formatComparison(monthlyTotalExpense, previousMonthData.expense),
-      type: 'expense'
-    },
-    {
-      id: 'investment',
-      title: 'Investimentos do mês',
-      value: maskValue(formatCurrency(monthlyInvestmentTotal), hideValues),
-      hint: `Total investido: ${maskValue(formatCurrency(portfolioNetInvested), hideValues)}${previousMonthData.investment > 0 ? ` · ${formatComparison(monthlyInvestmentTotal, previousMonthData.investment)}` : ''}`,
-      type: 'investment'
+  const monthlyExpensesByCategory = useMemo(
+    () => getExpensesByCategory(monthlyExpenses, categories),
+    [monthlyExpenses, categories]
+  )
+
+  const previousMonthExpensesByCategory = useMemo(() => {
+    const previousExpenses = transactions.filter(
+      transaction => String(transaction.date || '').startsWith(previousMonth) && transaction.type === 'expense'
+    )
+    return getExpensesByCategory(previousExpenses, categories)
+  }, [transactions, previousMonth, categories])
+
+  const insights = useMemo(() => buildDashboardInsights({
+    monthlyIncome: monthlyTotals.income,
+    monthlyBalance: monthlyTotals.balance,
+    monthlyExpenses: monthlyExpensesByCategory,
+    previousMonthExpenses: previousMonthExpensesByCategory,
+    budgetProgress,
+    upcomingBills,
+    selectedMonth: mesSelecionado,
+    formatMoney
+  }), [
+    monthlyTotals.income,
+    monthlyTotals.balance,
+    monthlyExpensesByCategory,
+    previousMonthExpensesByCategory,
+    budgetProgress,
+    upcomingBills,
+    mesSelecionado,
+    formatMoney
+  ])
+
+  const monthlyTrend = useMemo(
+    () => getMonthlyTrend(transactions, mesSelecionado, 6),
+    [transactions, mesSelecionado]
+  )
+
+  const recentTransactions = useMemo(
+    () => getRecentTransactionsForMonth(transactions, mesSelecionado, 6),
+    [transactions, mesSelecionado]
+  )
+
+  const handleDrillDown = useCallback((options = {}) => {
+    const targetMonth = options.monthYear || mesSelecionado
+    const currentFilters = readSessionState('transactions:filters', createDefaultFilters)
+    const nextFilters = createDrillDownFilters(currentFilters, {
+      type: options.type || 'all',
+      categoryId: options.categoryId || null,
+      monthYear: targetMonth
+    })
+    writeSessionState('transactions:filters', nextFilters)
+    setMesSelecionado(targetMonth)
+    onNavigate?.('transactions')
+  }, [mesSelecionado, onNavigate, setMesSelecionado])
+
+  const handleInsightAction = useCallback((action) => {
+    if (!action) return
+
+    if (action.page === 'transactions') {
+      const filters = action.filters || {}
+      handleDrillDown({
+        type: filters.type || 'all',
+        categoryId: filters.categoryId || null,
+        monthYear: filters.monthYear || mesSelecionado
+      })
+      return
     }
-  ]
 
-  const recentTransactions = useMemo(() => (
-    [...transactions]
-      .sort((a, b) => String(b.date).localeCompare(String(a.date)))
-      .slice(0, 6)
-  ), [transactions])
-
-  const getCategoryName = (categoryId) =>
-    categories.find(category => category.id === categoryId)?.name || 'Sem categoria'
+    onNavigate?.(action.page)
+  }, [handleDrillDown, mesSelecionado, onNavigate])
 
   const handleTransactionSaved = (savedTransaction) => {
-    refreshData()
+    reload()
     if (savedTransaction?.date) {
       setMesSelecionado(savedTransaction.date.slice(0, 7))
     }
     notify('Movimentação salva com sucesso.')
   }
-
-  useEffect(() => {
-    const handleCommand = (event) => {
-      if (event.detail?.id === 'new-transaction') setIsTransactionModalOpen(true)
-    }
-    window.addEventListener('monevo:command', handleCommand)
-    return () => window.removeEventListener('monevo:command', handleCommand)
-  }, [])
 
   const handleToggleBill = async (bill) => {
     if (busyBillId) return
@@ -238,6 +291,52 @@ function Dashboard({ onNavigate }) {
     }
   }
 
+  const stats = [
+    {
+      id: 'balance',
+      type: 'balance',
+      title: 'Saldo do mês',
+      featured: true,
+      value: <AnimatedCurrency value={monthlyTotals.balance} />,
+      secondary: `Taxa de poupança: ${savingsRate === null ? '—' : `${savingsRate}%`} · Acumulado: ${formatMoney(accumulatedBalance)}`,
+      hint: comparisonHint(balanceComparison, previousMonthLabel),
+      trend: buildCardTrend('balance', balanceComparison),
+      actionLabel: 'Ver extrato',
+      onAction: () => handleDrillDown({ type: 'all', monthYear: mesSelecionado })
+    },
+    {
+      id: 'income',
+      type: 'income',
+      title: 'Receitas do mês',
+      value: <AnimatedCurrency value={monthlyTotals.income} />,
+      hint: comparisonHint(incomeComparison, previousMonthLabel),
+      trend: buildCardTrend('income', incomeComparison),
+      actionLabel: 'Ver receitas',
+      onAction: () => handleDrillDown({ type: 'income', monthYear: mesSelecionado })
+    },
+    {
+      id: 'expense',
+      type: 'expense',
+      title: 'Despesas do mês',
+      value: <AnimatedCurrency value={monthlyTotals.expense} />,
+      hint: comparisonHint(expenseComparison, previousMonthLabel),
+      trend: buildCardTrend('expense', expenseComparison),
+      actionLabel: 'Ver despesas',
+      onAction: () => handleDrillDown({ type: 'expense', monthYear: mesSelecionado })
+    },
+    {
+      id: 'investment',
+      type: 'investment',
+      title: 'Investimentos do mês',
+      value: <AnimatedCurrency value={monthlyInvestmentTotal} />,
+      secondary: `Total investido: ${formatMoney(portfolioNetInvested)}`,
+      hint: comparisonHint(investmentComparison, previousMonthLabel),
+      trend: buildCardTrend('investment', investmentComparison),
+      actionLabel: 'Ver investimentos',
+      onAction: () => handleDrillDown({ type: 'investment', monthYear: mesSelecionado })
+    }
+  ]
+
   return (
     <div className="page-container">
       <header className="dashboard-header">
@@ -257,7 +356,9 @@ function Dashboard({ onNavigate }) {
             aria-pressed={hideValues}
             title={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
           >
-            {hideValues ? <EyeOff size={18} strokeWidth={2} aria-hidden="true" /> : <Eye size={18} strokeWidth={2} aria-hidden="true" />}
+            {hideValues
+              ? <EyeOff size={18} strokeWidth={2} aria-hidden="true" />
+              : <Eye size={18} strokeWidth={2} aria-hidden="true" />}
           </Button>
           <Button
             variant="ghost"
@@ -280,7 +381,7 @@ function Dashboard({ onNavigate }) {
       />
 
       {error && <ErrorState message={error.message} onRetry={reload} />}
-      {!error && loading && !data && <CardsSkeleton count={4} />}
+      {!error && loading && !data && <DashboardSkeleton />}
 
       {data && (
         <>
@@ -291,95 +392,90 @@ function Dashboard({ onNavigate }) {
                 title={stat.title}
                 value={stat.value}
                 hint={stat.hint}
+                secondary={stat.secondary}
                 type={stat.type}
+                featured={stat.featured}
+                trend={stat.trend}
+                actionLabel={stat.actionLabel}
+                onAction={stat.onAction}
               />
             ))}
           </section>
 
+          <DashboardInsights insights={insights} onAction={handleInsightAction} />
+
           <div className="dashboard-main-grid">
-      <section className="section" aria-labelledby="budget-title">
-            <div className="section-header">
-              <h2 id="budget-title" className="section-title">Resumo do orçamento</h2>
-            </div>
-            <BudgetProgress
-              budgets={budgetProgress}
-              totalLimit={totalBudgetLimit}
-              totalSpent={totalBudgetSpent}
-              currencyFormatter={formatCurrency}
-            />
-          </section>
+            <section className="section" aria-labelledby="budget-title">
+              <div className="section-header">
+                <div>
+                  <h2 id="budget-title" className="section-title">Resumo do orçamento</h2>
+                  <p className="section-subtitle">Categorias ordenadas por risco de estouro</p>
+                </div>
+              </div>
+              <BudgetProgress
+                budgets={budgetProgress}
+                totalLimit={totalBudgetLimit}
+                totalSpent={totalBudgetSpent}
+                currencyFormatter={formatMoney}
+                onManage={() => onNavigate?.('budgets')}
+              />
+            </section>
 
-          <section className="section" aria-labelledby="expenses-title">
-            <div className="section-header">
-              <h2 id="expenses-title" className="section-title">Distribuição de despesas</h2>
-            </div>
-            <ExpenseChart
-              expenses={monthlyExpenses}
-              categories={categories}
-              currencyFormatter={formatCurrency}
-            />
-          </section>
-
+            <section className="section" aria-labelledby="expenses-title">
+              <div className="section-header">
+                <div>
+                  <h2 id="expenses-title" className="section-title">Distribuição de despesas</h2>
+                  <p className="section-subtitle">Participação de cada categoria no mês</p>
+                </div>
+              </div>
+              <ExpenseChart
+                expenses={monthlyExpenses}
+                categories={categories}
+                currencyFormatter={formatMoney}
+                onSelectCategory={(category) => handleDrillDown({
+                  type: 'expense',
+                  categoryId: category.id,
+                  monthYear: mesSelecionado
+                })}
+                onViewAll={() => handleDrillDown({ type: 'expense', monthYear: mesSelecionado })}
+              />
+            </section>
           </div>
 
-          <section className="section" aria-labelledby="bills-title">
-            <RecurringBills
-              bills={upcomingBills}
-              currencyFormatter={formatCurrency}
-              onManage={() => onNavigate?.('recurring-bills')}
-              onTogglePaid={handleToggleBill}
-              busyId={busyBillId}
+          <MonthlyTrendChart trend={monthlyTrend} formatMoney={formatMoney} />
+
+          <div className="dashboard-secondary-grid">
+            <section aria-label="Contas recorrentes">
+              <RecurringBills
+                bills={upcomingBills}
+                selectedMonth={mesSelecionado}
+                currencyFormatter={formatMoney}
+                onManage={() => onNavigate?.('recurring-bills')}
+                onTogglePaid={handleToggleBill}
+                busyId={busyBillId}
+              />
+            </section>
+
+            <RecentTransactions
+              transactions={recentTransactions}
+              categories={categories}
+              formatMoney={formatMoney}
+              onViewAll={() => handleDrillDown({ type: 'all', monthYear: mesSelecionado })}
+              onNewTransaction={() => setIsTransactionModalOpen(true)}
             />
-          </section>
+          </div>
 
-          <section className="section" aria-labelledby="recent-title">
-            <div className="section-header">
-              <h2 id="recent-title" className="section-title">Movimentações recentes</h2>
-              <Button variant="ghost" size="sm" onClick={() => onNavigate?.('transactions')}>
-                Ver todas
-              </Button>
-            </div>
-
-            {recentTransactions.length === 0 ? (
-              <div className="empty-state">
-                <h3 className="empty-state-title">Nenhuma movimentação</h3>
-                <p className="empty-state-description">
-                  Registre receitas e despesas para acompanhar seu histórico.
-                </p>
-                <Button variant="primary" onClick={() => setIsTransactionModalOpen(true)}>
-                  Nova movimentação
-                </Button>
-              </div>
-            ) : (
-              <div className="table-container">
-                <table className="table">
-                  <caption className="sr-only">Movimentações recentes</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Data</th>
-                      <th scope="col">Descrição</th>
-                      <th scope="col">Categoria</th>
-                      <th scope="col">Tipo</th>
-                      <th scope="col" style={{ textAlign: 'right' }}>Valor</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {recentTransactions.map(transaction => (
-                      <tr key={transaction.id}>
-                        <td>{formatDate(transaction.date)}</td>
-                        <td>{transaction.description}</td>
-                        <td>{getCategoryName(transaction.categoryId)}</td>
-                        <td><TypeBadge type={transaction.type} /></td>
-                        <td style={{ textAlign: 'right' }} className={`transaction-value-${transaction.type}`}>
-                          {transaction.type === 'income' ? '+' : transaction.type === 'expense' ? '-' : ''}
-                          {maskValue(formatCurrency(transaction.amount), hideValues)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+          <section className="dashboard-widgets-grid" aria-label="Metas e carteira de investimentos">
+            <GoalsWidget
+              goals={goals}
+              formatMoney={formatMoney}
+              onManage={() => onNavigate?.('goals')}
+            />
+            <PortfolioWidget
+              overview={investmentOverview}
+              formatMoney={formatMoney}
+              onManage={() => onNavigate?.('investments')}
+            />
           </section>
         </>
       )}

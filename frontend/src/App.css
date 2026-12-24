@@ -5656,8 +5656,23 @@ button.expense-chart-legend-item:focus-visible {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
-  align-items: start;
+  align-items: stretch;
   margin-bottom: var(--space-8);
+}
+
+.dashboard-secondary-grid > * {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dashboard-secondary-grid > * > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.dashboard-widgets-grid > * {
+  min-width: 0;
 }
 
 @media (min-width: 1280px) {
@@ -5672,6 +5687,7 @@ button.expense-chart-legend-item:focus-visible {
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
+  height: 100%;
   padding: var(--space-6);
   background: var(--color-bg-tertiary);
   border: 1px solid var(--color-border-primary);
