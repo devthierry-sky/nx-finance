@@ -43,11 +43,14 @@ O projeto é desenvolvido de forma incremental, priorizando organização, consi
 ## Funcionalidades
 
 ### Dashboard financeiro
-- Visão geral da situação financeira.
-- Indicadores de receitas, despesas, saldo e investimentos.
-- Comparação entre períodos.
-- Acompanhamento de orçamentos.
-- Visualização de movimentações recentes.
+- Visão geral da situação financeira com indicadores de receitas, despesas, saldo e investimentos, comparados ao mês anterior.
+- Insights acionáveis do mês (orçamentos em risco, contas recorrentes, variação por categoria e taxa de poupança).
+- Acompanhamento de orçamentos ordenado por risco e distribuição de despesas por categoria.
+- Tendência de receitas e despesas dos últimos 6 meses e movimentações recentes do período.
+- Widgets de metas financeiras e carteira de investimentos.
+- Drill-down dos cards e do gráfico para Movimentações já filtradas por tipo, categoria e mês.
+- Seleção de período acessível por teclado (mês anterior/próximo, seletor de mês e retorno ao mês atual).
+- Oculta/restaura todos os valores monetários do Dashboard com um atalho (`H`).
 - Seleção de períodos para análise financeira.
 
 ### Movimentações
