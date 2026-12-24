@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { formatDateOnly } from '../lib/dates.js'
+import { assertActor, ownerWhere, parentOwnerWhere } from '../lib/scoping.js'
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 const MONTH_YEAR_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/
@@ -403,37 +404,43 @@ function serializeGoal(goal) {
   }
 }
 
-export async function exportSnapshot(client = prisma) {
+export async function exportSnapshot(actor, client = prisma) {
+  const userId = assertActor(actor)
   // Sequencial: dentro de uma transação interativa o Prisma usa uma única
   // conexão e não suporta consultas concorrentes.
-  const categories = await client.category.findMany({ orderBy: { name: 'asc' } })
-  const investments = await client.investment.findMany({ orderBy: { createdAt: 'asc' } })
-  const recurringBills = await client.recurringBill.findMany({ orderBy: { createdAt: 'asc' } })
+  const categories = await client.category.findMany({ where: ownerWhere(actor), orderBy: { name: 'asc' } })
+  const investments = await client.investment.findMany({ where: ownerWhere(actor), orderBy: { createdAt: 'asc' } })
+  const recurringBills = await client.recurringBill.findMany({ where: ownerWhere(actor), orderBy: { createdAt: 'asc' } })
   const recurringBillOccurrences = await client.recurringBillOccurrence.findMany({
+    where: parentOwnerWhere(actor, 'recurringBill'),
     orderBy: [{ recurringBillId: 'asc' }, { dueDate: 'asc' }]
   })
-  const transactions = await client.transaction.findMany({ orderBy: { date: 'asc' } })
-  const budgets = await client.budget.findMany({ orderBy: [{ monthYear: 'asc' }, { createdAt: 'asc' }] })
-  const goals = await client.goal.findMany({ orderBy: { createdAt: 'asc' } })
+  const transactions = await client.transaction.findMany({ where: ownerWhere(actor), orderBy: { date: 'asc' } })
+  const budgets = await client.budget.findMany({ where: ownerWhere(actor), orderBy: [{ monthYear: 'asc' }, { createdAt: 'asc' }] })
+  const goals = await client.goal.findMany({ where: ownerWhere(actor), orderBy: { createdAt: 'asc' } })
   const investmentTransactions = await client.investmentTransaction.findMany({
+    where: parentOwnerWhere(actor, 'investment'),
     orderBy: [{ investmentId: 'asc' }, { date: 'asc' }, { createdAt: 'asc' }]
   })
   const investmentIncomes = await client.investmentIncome.findMany({
+    where: parentOwnerWhere(actor, 'investment'),
     orderBy: [{ investmentId: 'asc' }, { paymentDate: 'asc' }]
   })
   const investmentPriceHistory = await client.investmentPriceHistory.findMany({
+    where: parentOwnerWhere(actor, 'investment'),
     orderBy: [{ investmentId: 'asc' }, { quotedAt: 'asc' }]
   })
-  const investmentBenchmarkHistory = await client.investmentBenchmarkHistory.findMany({
-    orderBy: [{ benchmark: 'asc' }, { date: 'asc' }]
-  })
+  // Benchmark é referência global compartilhada: não inclui no backup pessoal.
+  const investmentBenchmarkHistory = []
   const investmentAllocationTargets = await client.investmentAllocationTarget.findMany({
+    where: ownerWhere(actor),
     orderBy: { assetClass: 'asc' }
   })
 
   return {
     version: 2,
     exportedAt: new Date().toISOString(),
+    userId,
     categories: categories.map(serializeCategory),
     investments: investments.map(serializeInvestment),
     recurringBills: recurringBills.map(serializeRecurringBill),
@@ -444,7 +451,7 @@ export async function exportSnapshot(client = prisma) {
     investmentTransactions: investmentTransactions.map(serializeInvestmentTransaction),
     investmentIncomes: investmentIncomes.map(serializeInvestmentIncome),
     investmentPriceHistory: investmentPriceHistory.map(serializeInvestmentPrice),
-    investmentBenchmarkHistory: investmentBenchmarkHistory.map(serializeBenchmark),
+    investmentBenchmarkHistory,
     investmentAllocationTargets: investmentAllocationTargets.map(serializeAllocationTarget)
   }
 }
