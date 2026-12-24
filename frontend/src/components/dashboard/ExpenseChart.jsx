@@ -15,19 +15,18 @@ const CHART_PALETTE = [
   '#58a6ff'
 ]
 
-function ExpenseChart({ expenses, categories, currencyFormatter }) {
+function ExpenseChart({ expenses, categories, currencyFormatter, onSelectCategory, onViewAll }) {
   const expensesByCategory = useMemo(() => {
-    return getExpensesByCategory(expenses, categories)
+    return getExpensesByCategory(expenses || [], categories || [])
   }, [expenses, categories])
 
-  const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0)
-
-  const maxValue = Math.max(...expensesByCategory.map(c => c.total), 0)
+  const totalExpenses = (expenses || []).reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
+  const maxValue = Math.max(...expensesByCategory.map(category => category.total), 0)
 
   if (expensesByCategory.length === 0) {
     return (
       <Card className="expense-chart">
-        <div className="empty-state" style={{ minHeight: '280px' }}>
+        <div className="empty-state expense-chart-empty">
           <div className="empty-state-icon" aria-hidden="true">
             <BarChart size={28} strokeWidth={1.5} />
           </div>
@@ -41,18 +40,27 @@ function ExpenseChart({ expenses, categories, currencyFormatter }) {
   }
 
   const topCategories = expensesByCategory.slice(0, 8)
+  const totalLabel = currencyFormatter(totalExpenses)
 
   return (
     <Card className="expense-chart">
-      <div className="expense-chart-total-row">
-        <span className="expense-chart-total">{currencyFormatter(totalExpenses)}</span>
+      <div className="expense-chart-header">
+        <div>
+          <p className="expense-chart-caption">Total de despesas no mês</p>
+          <p className="expense-chart-total">{totalLabel}</p>
+        </div>
+        {onViewAll && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onViewAll}>
+            Ver todas as despesas
+          </button>
+        )}
       </div>
+
       <div className="expense-chart-grid">
-        <div className="expense-chart-bars" role="img" aria-label={`Gráfico de barras mostrando distribuição de despesas por categoria. Total: ${currencyFormatter(totalExpenses)}`}>
+        <div className="expense-chart-bars" aria-hidden="true">
           {topCategories.map((category, index) => {
             const percentage = maxValue > 0 ? (category.total / maxValue) * 100 : 0
             const barHeight = Math.max(percentage, 3)
-            const categoryPercentage = totalExpenses > 0 ? ((category.total / totalExpenses) * 100).toFixed(1) : 0
             const color = CHART_PALETTE[index % CHART_PALETTE.length]
 
             return (
@@ -68,9 +76,6 @@ function ExpenseChart({ expenses, categories, currencyFormatter }) {
                       height: `${barHeight}%`,
                       background: color
                     }}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`${category.name}: ${currencyFormatter(category.total)} (${categoryPercentage}%)`}
                   >
                     <div className="expense-chart-bar-tooltip">
                       {currencyFormatter(category.total)}
@@ -85,47 +90,68 @@ function ExpenseChart({ expenses, categories, currencyFormatter }) {
           })}
         </div>
 
-        <div className="expense-chart-legend" aria-label="Legenda de categorias de despesas">
+        <div className="expense-chart-legend" role="group" aria-label="Categorias de despesas">
           {topCategories.map((category, index) => {
-            const categoryPercentage = totalExpenses > 0 ? ((category.total / totalExpenses) * 100).toFixed(1) : 0
+            const categoryPercentage = totalExpenses > 0
+              ? ((category.total / totalExpenses) * 100).toFixed(1)
+              : '0.0'
             const color = CHART_PALETTE[index % CHART_PALETTE.length]
-            return (
-              <div
-                key={category.id}
-                className="expense-chart-legend-item"
-              >
-                <div
+            const formattedValue = currencyFormatter(category.total)
+            const content = (
+              <>
+                <span
                   className="expense-chart-legend-color"
                   style={{ background: color }}
+                  aria-hidden="true"
                 />
-                <div className="expense-chart-legend-info">
-                  <div className="expense-chart-legend-name">
+                <span className="expense-chart-legend-info">
+                  <span className="expense-chart-legend-name">
                     <span className="expense-chart-legend-label">{category.name}</span>
                     <span className="expense-chart-legend-percent" style={{ color }}>
                       {categoryPercentage}%
                     </span>
-                  </div>
-                  <div className="expense-chart-legend-progress">
-                    <div
+                  </span>
+                  <span className="expense-chart-legend-progress" aria-hidden="true">
+                    <span
                       className="expense-chart-legend-progress-fill"
                       style={{
                         width: `${categoryPercentage}%`,
                         background: color
                       }}
-                    ></div>
-                  </div>
-                </div>
-                <span className="expense-chart-legend-value">
-                  {currencyFormatter(category.total)}
+                    />
+                  </span>
                 </span>
-              </div>
+                <span className="expense-chart-legend-value">
+                  {formattedValue}
+                </span>
+              </>
+            )
+
+            if (!onSelectCategory) {
+              return (
+                <div key={category.id} className="expense-chart-legend-item">
+                  {content}
+                </div>
+              )
+            }
+
+            return (
+              <button
+                key={category.id}
+                type="button"
+                className="expense-chart-legend-item"
+                onClick={() => onSelectCategory(category)}
+                aria-label={`${category.name}: ${formattedValue} (${categoryPercentage}% das despesas). Ver movimentações da categoria`}
+              >
+                {content}
+              </button>
             )
           })}
 
           {expensesByCategory.length > 8 && (
-            <div className="badge badge-default" style={{ textAlign: 'center', marginTop: '4px', padding: '6px 12px' }}>
+            <p className="expense-chart-more">
               +{expensesByCategory.length - 8} categorias adicionais
-            </div>
+            </p>
           )}
         </div>
       </div>
