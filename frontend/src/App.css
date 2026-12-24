@@ -1433,6 +1433,7 @@
   transition: transform var(--transition-fast);
 }
 
+.month-selector-button[aria-expanded="true"] .month-chevron,
 .month-selector[aria-expanded="true"] .month-chevron {
   transform: rotate(-135deg);
 }
@@ -1486,6 +1487,13 @@
   color: var(--color-text-primary);
 }
 
+.month-dropdown-header button:focus-visible,
+.months-grid button:focus-visible {
+  outline: none;
+  border-color: var(--color-brand-primary);
+  box-shadow: 0 0 0 3px var(--color-brand-primary-subtle);
+}
+
 .months-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -1510,7 +1518,8 @@
   color: white;
 }
 
-.months-grid button.selected {
+.months-grid button.selected,
+.months-grid button[aria-pressed="true"] {
   background: var(--color-brand-primary);
   border-color: var(--color-brand-primary);
   color: white;
@@ -1584,10 +1593,22 @@
 .dashboard-toolbar {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: var(--space-3);
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-6);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border-primary);
+  border-radius: var(--radius-xl);
   flex-wrap: wrap;
+}
+
+.dashboard-toolbar-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .dashboard-toolbar-label {
@@ -1599,22 +1620,107 @@
   font-weight: var(--font-weight-medium);
 }
 
+.period-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.period-badge.is-current {
+  color: var(--color-success);
+  background: var(--color-success-subtle);
+  border-color: var(--color-success-border);
+}
+
+.period-badge.is-history {
+  color: var(--color-warning);
+  background: var(--color-warning-subtle);
+  border-color: var(--color-warning-border);
+}
+
+.dashboard-period-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.period-nav-button {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-primary);
+  border-radius: var(--radius-lg);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), color var(--transition-fast), background var(--transition-fast);
+}
+
+.period-nav-button:hover {
+  color: var(--color-text-primary);
+  background: var(--color-bg-hover);
+  border-color: var(--color-brand-primary);
+}
+
+.period-nav-button:focus-visible {
+  outline: none;
+  border-color: var(--color-brand-primary);
+  box-shadow: 0 0 0 3px var(--color-brand-primary-subtle);
+}
+
+.period-current-button {
+  white-space: nowrap;
+}
+
 .month-selector-compact .month-selector-button {
   min-width: 180px;
 }
 
+.month-selector-popover {
+  right: 0;
+}
+
 @media (max-width: 640px) {
   .dashboard-toolbar {
+    align-items: stretch;
+  }
+
+  .dashboard-toolbar-heading {
     justify-content: space-between;
+    width: 100%;
   }
 
-  .month-selector-compact {
-    flex: 1;
+  .dashboard-period-controls {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    width: 100%;
   }
 
-  .month-selector-compact .month-selector-button {
+  .dashboard-period-controls .month-selector {
+    min-width: 0;
+  }
+
+  .dashboard-period-controls .month-selector-button {
     width: 100%;
     min-width: 0;
+  }
+
+  .period-current-button {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
 }
 
@@ -2612,9 +2718,11 @@
     min-width: 40px;
   }
 
-  .month-dropdown {
-    width: 260px;
-    right: -40px;
+  .month-selector-popover {
+    width: min(280px, calc(100vw - 32px));
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
   }
 
   .months-grid {

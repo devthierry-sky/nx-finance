@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, useMemo } from 'react'
-import { CalendarDays, Eye, EyeOff, HelpCircle } from 'lucide-react'
+import { useEffect, useState, useMemo } from 'react'
+import { Eye, EyeOff, HelpCircle } from 'lucide-react'
 import { dataService } from '../services/dataService'
 import { getUpcomingOccurrences } from '../services/recurringOccurrences'
-import { formatCurrency, formatDate } from '../utils/formatters'
+import { formatCurrency, formatDate, getMonthName } from '../utils/formatters'
 import StatCard from '../components/dashboard/StatCard'
+import DashboardPeriodToolbar from '../components/dashboard/DashboardPeriodToolbar'
 import RecurringBills from '../components/recurring-bills/RecurringBills'
 import BudgetProgress from '../components/dashboard/BudgetProgress'
 import ExpenseChart from '../components/dashboard/ExpenseChart'
@@ -14,27 +15,14 @@ import { useAsyncData } from '../hooks/useAsyncData'
 import { useMonth } from '../context/MonthContext'
 import '../App.css'
 
-const MESES = [
-  'Janeiro', 'Fevereiro', 'Março',
-  'Abril', 'Maio', 'Junho',
-  'Julho', 'Agosto', 'Setembro',
-  'Outubro', 'Novembro', 'Dezembro'
-]
-
 const EMPTY_DATA = { transactions: [], budgets: [], categories: [], bills: [], investmentOverview: {} }
 
 function Dashboard({ onNavigate }) {
   const { notify } = useFeedback()
   const { hideValues, toggleHideValues } = useValueVisibility()
   const { month: mesSelecionado, setMonth: setMesSelecionado } = useMonth()
-  const [seletorAberto, setSeletorAberto] = useState(false)
-  const [anoVisivel, setAnoVisivel] = useState(
-    Number(mesSelecionado.split('-')[0])
-  )
   const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false)
   const [busyBillId, setBusyBillId] = useState(null)
-
-  const seletorRef = useRef(null)
 
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
     const [transactions, budgets, categories, bills, investmentOverview] = await Promise.all([
@@ -121,7 +109,7 @@ function Dashboard({ onNavigate }) {
     }
   }, [transactions, previousMonth, investmentOverview])
 
-  const previousMonthLabel = MESES[Number(previousMonth.split('-')[1]) - 1]
+  const previousMonthLabel = getMonthName(Number(previousMonth.split('-')[1]))
 
   const formatComparison = (current, previous) => {
     if (previous <= 0) return current > 0 ? 'Sem base no mês anterior' : 'Sem variação'
@@ -202,25 +190,6 @@ function Dashboard({ onNavigate }) {
   const getCategoryName = (categoryId) =>
     categories.find(category => category.id === categoryId)?.name || 'Sem categoria'
 
-  useEffect(() => {
-    if (!seletorAberto) return
-
-    function handleClickOutside(event) {
-      if (
-        seletorRef.current &&
-        !seletorRef.current.contains(event.target)
-      ) {
-        setSeletorAberto(false)
-      }
-    }
-
-    document.addEventListener('mousedown', handleClickOutside)
-
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside)
-    }
-  }, [seletorAberto])
-
   const handleTransactionSaved = (savedTransaction) => {
     refreshData()
     if (savedTransaction?.date) {
@@ -269,8 +238,6 @@ function Dashboard({ onNavigate }) {
     }
   }
 
-  const mesAtual = MESES[Number(mesSelecionado.split('-')[1]) - 1]
-
   return (
     <div className="page-container">
       <header className="dashboard-header">
@@ -307,79 +274,10 @@ function Dashboard({ onNavigate }) {
         </div>
       </header>
 
-      <div className="dashboard-toolbar" aria-label="Filtro de período">
-        <span className="dashboard-toolbar-label">
-          <CalendarDays size={15} strokeWidth={2} aria-hidden="true" />
-          Período
-        </span>
-
-        <div className="month-selector month-selector-compact" ref={seletorRef}>
-          <button
-            className="month-selector-button"
-            onClick={() => {
-              if (!seletorAberto) {
-                setAnoVisivel(Number(mesSelecionado.split('-')[0]))
-              }
-              setSeletorAberto(!seletorAberto)
-            }}
-            aria-haspopup="true"
-            aria-expanded={seletorAberto}
-            data-seletor-abierto={seletorAberto}
-            aria-label={`Seletor de mês e ano. Período atual: ${mesAtual} de ${mesSelecionado.split('-')[0]}`}
-          >
-            <span>{mesAtual} de {mesSelecionado.split('-')[0]}</span>
-            <span className="month-chevron" aria-hidden="true"></span>
-          </button>
-
-          {seletorAberto && (
-            <div className="month-dropdown" role="menu">
-              <div className="month-dropdown-header">
-                <button
-                  onClick={() => setAnoVisivel(anoVisivel - 1)}
-                  aria-label="Ano anterior"
-                >
-                  ‹
-                </button>
-
-                <h3 key={anoVisivel} className="year-animation">
-                  {anoVisivel}
-                </h3>
-
-                <button
-                  onClick={() => setAnoVisivel(anoVisivel + 1)}
-                  aria-label="Próximo ano"
-                >
-                  ›
-                </button>
-              </div>
-
-              <div className="months-grid" role="listbox" aria-label="Meses">
-                {MESES.map((mes, index) => (
-                  <button
-                    key={mes}
-                    role="option"
-                    aria-selected={Number(mesSelecionado.split('-')[1]) === index + 1 && Number(mesSelecionado.split('-')[0]) === anoVisivel}
-                    className={
-                      Number(mesSelecionado.split('-')[1]) === index + 1 &&
-                      Number(mesSelecionado.split('-')[0]) === anoVisivel
-                        ? 'selected'
-                        : ''
-                    }
-                    onClick={() => {
-                      const ano = anoVisivel
-                      const numerosMes = String(index + 1).padStart(2, '0')
-                      setMesSelecionado(`${ano}-${numerosMes}`)
-                      setSeletorAberto(false)
-                    }}
-                  >
-                    {mes.substring(0, 3)}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+      <DashboardPeriodToolbar
+        month={mesSelecionado}
+        onChange={setMesSelecionado}
+      />
 
       {error && <ErrorState message={error.message} onRetry={reload} />}
       {!error && loading && !data && <CardsSkeleton count={4} />}
