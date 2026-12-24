@@ -60,6 +60,8 @@ model User {
   goals          Goal[]
   investments    Investment[]
   allocationTargets InvestmentAllocationTarget[]
+  subscriptions   Subscription[]
+  payments        Payment[]
 }
 
 model ExternalIdentity {
@@ -364,4 +366,50 @@ model Waitlist {
 
   @@index([email])
   @@index([createdAt])
+}
+
+model Subscription {
+  id              String   @id @default(uuid())
+  userId          String
+  provider        String   // asaas | mercadopago | stripe
+  providerSubId   String   @unique
+  providerCustomerId String
+  status          String   // active | past_due | canceled | paused | incomplete
+  plan            String   // essencial | pro | familia
+  priceCents      Int
+  interval        String   // month | year
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  cancelAtPeriodEnd  Boolean @default(false)
+  canceledAt         DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([providerSubId])
+  @@index([status])
+}
+
+model Payment {
+  id              String   @id @default(uuid())
+  userId          String
+  subscriptionId  String?
+  provider        String
+  providerPaymentId String   @unique
+  amountCents     Int
+  currency        String   @default("BRL")
+  status          String   // paid | pending | failed | refunded
+  type            String   // subscription | one_time | add_on
+  invoiceUrl      String?
+  paidAt          DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([providerPaymentId])
+  @@index([status])
 }

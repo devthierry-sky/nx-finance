@@ -1,0 +1,79 @@
+import {
+  getAllPlans,
+  getUserSubscription,
+  hasEntitlement,
+  createSubscription,
+  cancelSubscription,
+  processWebhook
+} from '../services/billingService.js'
+
+export async function getPlans(req, res) {
+  return res.status(200).json({ plans: getAllPlans() })
+}
+
+export async function getMySubscription(req, res) {
+  try {
+    const sub = await getUserSubscription(req.auth)
+    return res.status(200).json({ subscription: sub })
+  } catch (error) {
+    return res.status(500).json({ error: 'Erro ao buscar assinatura.', code: 'BILLING_ERROR' })
+  }
+}
+
+export async function checkEntitlement(req, res) {
+  try {
+    const { plan } = req.query || {}
+    const entitled = await hasEntitlement(req.auth, plan)
+    return res.status(200).json({ entitled, plan })
+  } catch (error) {
+    return res.status(500).json({ error: 'Erro ao verificar entitlement.', code: 'BILLING_ERROR' })
+  }
+}
+
+export async function createSubscriptionHandler(req, res) {
+  try {
+    const { plan, provider } = req.body || {}
+    const result = await createSubscription(req.auth, { plan, provider })
+    return res.status(201).json({
+      subscription: result.subscription,
+      checkoutUrl: result.checkoutUrl
+    })
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message, code: error.code })
+    }
+    return res.status(500).json({ error: 'Erro ao criar assinatura.', code: 'BILLING_ERROR' })
+  }
+}
+
+export async function cancelSubscriptionHandler(req, res) {
+  try {
+    const result = await cancelSubscription(req.auth)
+    return res.status(200).json(result)
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message, code: error.code })
+    }
+    return res.status(500).json({ error: 'Erro ao cancelar assinatura.', code: 'BILLING_ERROR' })
+  }
+}
+
+export async function webhookHandler(req, res) {
+  try {
+    const { provider } = req.query || {}
+    const { eventType, payload, signature } = req.body || {}
+
+    if (!provider) {
+      return res.status(400).json({ error: 'Provedor não informado.', code: 'MISSING_PROVIDER' })
+    }
+
+    const result = await processWebhook({ provider, eventType, payload, signature })
+    return res.status(200).json({ ok: true, ...result })
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message, code: error.code })
+    }
+    console.error('Webhook error:', error)
+    return res.status(500).json({ error: 'Erro ao processar webhook.', code: 'WEBHOOK_ERROR' })
+  }
+}
