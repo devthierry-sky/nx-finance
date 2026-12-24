@@ -10,10 +10,10 @@ import {
   Settings,
   Tags,
   Target,
-  TrendingUp,
-  Wallet
+  TrendingUp
 } from 'lucide-react'
 import { Tooltip } from '../../components/common/Tooltip'
+import { NxBrandLogo } from '../../components/common/NxBrandLogo'
 import '../../App.css'
 
 const menuItems = [
@@ -43,7 +43,25 @@ const iconComponents = {
 
 export function Sidebar({ activePage, onNavigate, collapsed = false, onToggleCollapse, mobileOpen = false, onMobileClose, onOpenSearch }) {
   useEffect(() => {
+    if (mobileOpen) {
+      document.querySelector('.sidebar.mobile-open button.sidebar-search')?.focus()
+    }
     const handleKeyDown = (event) => {
+      if (mobileOpen && event.key === 'Tab') {
+        const sidebar = document.querySelector('.sidebar.mobile-open')
+        const focusable = [...(sidebar?.querySelectorAll('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])') ?? [])]
+        if (!focusable.length) return
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (event.shiftKey && (document.activeElement === first || !sidebar?.contains(document.activeElement))) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && (document.activeElement === last || !sidebar?.contains(document.activeElement))) {
+          event.preventDefault()
+          first.focus()
+        }
+        return
+      }
       if (event.key !== 'Escape') return
 
       if (mobileOpen) {
@@ -65,13 +83,14 @@ export function Sidebar({ activePage, onNavigate, collapsed = false, onToggleCol
     <aside
       className={`sidebar ${collapsed ? 'sidebar-collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}
       aria-label="Barra lateral"
+      role={mobileOpen ? 'dialog' : undefined}
+      aria-modal={mobileOpen ? 'true' : undefined}
+      aria-labelledby={mobileOpen ? 'mobile-sidebar-title' : undefined}
     >
       <div className="sidebar-header">
-        <h2 className="sidebar-logo">
-          <span className="sidebar-logo-icon" aria-hidden="true">
-            <Wallet size={18} strokeWidth={2} />
-          </span>
-          {!collapsed && <span className="sidebar-logo-text">Monevo</span>}
+        <h2 className="sidebar-logo" id={mobileOpen ? 'mobile-sidebar-title' : undefined} aria-label="NX FINANCE">
+          <NxBrandLogo size={28} showBadge={false} className="sidebar-logo-mark" />
+          {!collapsed && <span className="sidebar-logo-text">NX FINANCE</span>}
         </h2>
         <Tooltip
           content={collapsed ? 'Expandir menu' : 'Recolher menu'}

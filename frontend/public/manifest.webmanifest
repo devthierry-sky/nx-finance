@@ -1,6 +1,6 @@
 {
-  "name": "Monevo - Controle Financeiro",
-  "short_name": "Monevo",
+  "name": "NX FINANCE — Controle Financeiro",
+  "short_name": "NX FINANCE",
   "description": "Controle financeiro pessoal: movimentações, orçamentos, metas e investimentos.",
   "lang": "pt-BR",
   "start_url": "/",
@@ -16,8 +16,8 @@
       "purpose": "any"
     },
     {
-      "src": "/favicon.svg",
-      "sizes": "any",
+      "src": "/nx-maskable.svg",
+      "sizes": "512x512",
       "type": "image/svg+xml",
       "purpose": "maskable"
     }

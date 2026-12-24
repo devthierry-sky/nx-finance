@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Safe zone: 80% central (padding 10% = 51px cada lado). Arte fica dentro de 51..461. -->
+  <rect x="0" y="0" width="512" height="512" fill="#1f6feb" />
+  <!-- Fundo arredondado apenas dentro da safe zone -->
+  <rect x="80" y="80" width="352" height="352" rx="64" fill="#1a61d6" />
+  <!-- Monograma N geométrico -->
+  <path
+    d="M136 360V152L256 360V152"
+    fill="none"
+    stroke="#ffffff"
+    strokeWidth="42"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  />
+  <!-- Vetor ascendente X -->
+  <path
+    d="M304 152L392 360M392 152L304 360"
+    fill="none"
+    stroke="#e6edf3"
+    strokeWidth="36"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  />
+  <!-- Ponto focal de precisão -->
+  <circle cx="392" cy="152" r="24" fill="#ffffff" />
+</svg>
