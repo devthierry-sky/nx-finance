@@ -7,13 +7,15 @@ import { MonthProvider } from './context/MonthContext'
 import { useSession } from './context/sessionContext'
 import PageContent from './pages/PageContent'
 import { LoginPage } from './pages/auth'
-import { LandingPage } from './pages/public'
+import { LandingPage, LegalPage } from './pages/public'
 
 // Rotas públicas (não exigem autenticação)
 const PUBLIC_PATHS = ['/', '/entrar', '/planos', '/termos', '/privacidade', '/lgpd']
 
+const LEGAL_PATHS = ['/termos', '/privacidade', '/lgpd']
+
 function isPublicPath(pathname) {
-  return PUBLIC_PATHS.includes(pathname) || pathname.startsWith('/planos') || pathname.startsWith('/termos') || pathname.startsWith('/privacidade') || pathname.startsWith('/lgpd')
+  return PUBLIC_PATHS.includes(pathname)
 }
 
 function AppShell() {
@@ -53,7 +55,11 @@ export function App() {
     if (pathname === '/entrar') {
       return <LoginPage />
     }
-    // Landing pública (inclui /planos, /termos, /privacidade, /lgpd)
+    if (LEGAL_PATHS.includes(pathname)) {
+      const type = pathname.slice(1) // 'termos' | 'privacidade' | 'lgpd'
+      return <LegalPage type={type} />
+    }
+    // Landing pública (/ e /planos)
     return <LandingPage />
   }
 
