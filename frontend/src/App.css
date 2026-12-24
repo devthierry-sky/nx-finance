@@ -359,7 +359,7 @@
 .btn-sm {
   padding: var(--space-1) var(--space-3);
   font-size: var(--text-xs);
-  height: 32px;
+  min-height: var(--touch-target-min);
 }
 
 .btn-md {
@@ -381,8 +381,8 @@
 }
 
 .btn-icon.btn-sm {
-  width: 32px;
-  height: 32px;
+  width: var(--touch-target-min);
+  height: var(--touch-target-min);
 }
 
 .btn-spinner {
@@ -1094,8 +1094,15 @@
 /* ---- Table ---- */
 .table-container {
   overflow-x: auto;
+  max-width: 100%;
+  overscroll-behavior-inline: contain;
   border-radius: var(--radius-lg);
   border: 1px solid var(--color-border-primary);
+}
+
+.table-container:focus-visible {
+  outline: 2px solid var(--color-brand-primary);
+  outline-offset: 2px;
 }
 
 .table {
@@ -1119,6 +1126,26 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   white-space: nowrap;
+}
+
+.table-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.table-sort-button:focus-visible {
+  outline: 2px solid var(--color-brand-primary);
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
 }
 
 .table tbody tr {
@@ -1654,8 +1681,8 @@
 }
 
 .period-nav-button {
-  width: 36px;
-  height: 36px;
+  width: var(--touch-target-min);
+  height: var(--touch-target-min);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2558,11 +2585,6 @@
 
   .table-container {
     border: none;
-  }
-
-  .table th:nth-child(n+5),
-  .table td:nth-child(n+5) {
-    display: none;
   }
 
   .expense-chart-bars {
@@ -3515,8 +3537,11 @@
 
 @media (max-width: 767px) {
   .table {
+    width: max-content;
     min-width: 720px;
   }
+
+  .table-container { max-width: 100%; }
 }
 
 /* Abas roláveis quando não cabem */
@@ -4774,7 +4799,7 @@ html[data-font-size="large"] {
 
 /* Abas */
 .tab {
-  min-height: 34px;
+  min-height: var(--touch-target-min);
 }
 
 /* Estados vazios */
