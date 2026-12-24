@@ -12,7 +12,7 @@ const targetsSchema = z.object({
 
 export async function list(req, res) {
   try {
-    return res.status(200).json(await ledger.getAllocationTargets())
+    return res.status(200).json(await ledger.getAllocationTargets(req.auth))
   } catch (error) {
     return sendInvestmentError(error, res, 'Erro ao buscar alocação ideal.')
   }
@@ -23,7 +23,7 @@ export async function replace(req, res) {
   if (!data) return
 
   try {
-    return res.status(200).json(await ledger.setAllocationTargets(data.targets))
+    return res.status(200).json(await ledger.setAllocationTargets(req.auth, data.targets))
   } catch (error) {
     return sendInvestmentError(error, res, 'Erro ao salvar alocação ideal.')
   }

@@ -1,6 +1,7 @@
 
 import { prisma } from '../lib/prisma.js'
 import { formatDateOnly } from '../lib/dates.js'
+import { assertActor, ownerWhere, assertOwnedResource, ScopingError } from '../lib/scoping.js'
 
 const toNumber = value => value === null || value === undefined
   ? null
@@ -27,9 +28,11 @@ function serializeInvestment(investment) {
   }
 }
 
-// Listar todos os investimentos
-export async function getAllInvestments() {
+// Listar todos os investimentos do actor
+export async function getAllInvestments(actor) {
+  assertActor(actor)
   const investments = await prisma.investment.findMany({
+    where: ownerWhere(actor),
     orderBy: {
       createdAt: 'desc'
     }
@@ -38,29 +41,27 @@ export async function getAllInvestments() {
   return investments.map(serializeInvestment)
 }
 
-// Buscar investimento por ID
-export async function getInvestmentById(id) {
-  const investment = await prisma.investment.findUnique({
-    where: {
-      id
-    }
-  })
+// Buscar investimento por ID do actor
+export async function getInvestmentById(actor, id) {
+  assertActor(actor)
+  const investment = await assertOwnedResource(prisma, 'investment', id, actor)
 
   return serializeInvestment(investment)
 }
 
-// Criar investimento
-export async function createInvestment(data) {
+// Criar investimento do actor
+export async function createInvestment(actor, data) {
+  const userId = assertActor(actor)
   const name = data.name.trim()
 
   const existing = await prisma.investment.findFirst({
-    where: {
+    where: ownerWhere(actor, {
       type: data.type,
       name: {
         equals: name,
         mode: 'insensitive'
       }
-    }
+    })
   })
 
   if (existing) {
@@ -69,6 +70,7 @@ export async function createInvestment(data) {
 
   const investment = await prisma.investment.create({
     data: {
+      userId,
       name,
       type: data.type,
       institution: data.institution ?? '',
@@ -105,31 +107,23 @@ function createDuplicateError() {
   return error
 }
 
-// Atualizar investimento
-export async function updateInvestment(id, data) {
-  const current = await prisma.investment.findUnique({
-    where: { id }
-  })
-
-  if (!current) {
-    return prisma.investment.update({
-      where: { id },
-      data
-    })
-  }
+// Atualizar investimento do actor
+export async function updateInvestment(actor, id, data) {
+  assertActor(actor)
+  const current = await assertOwnedResource(prisma, 'investment', id, actor)
 
   const name = (data.name ?? current.name).trim()
   const type = data.type ?? current.type
 
   const existing = await prisma.investment.findFirst({
-    where: {
+    where: ownerWhere(actor, {
       id: { not: id },
       type,
       name: {
         equals: name,
         mode: 'insensitive'
       }
-    }
+    })
   })
 
   if (existing) {
@@ -137,7 +131,7 @@ export async function updateInvestment(id, data) {
   }
 
   const investment = await prisma.investment.update({
-    where: { id },
+    where: ownerWhere(actor, { id }),
     data: {
       ...data,
       name,
@@ -155,11 +149,12 @@ export async function updateInvestment(id, data) {
   return serializeInvestment(investment)
 }
 
-// Excluir investimento
-export async function deleteInvestment(id) {
+// Excluir investimento do actor
+export async function deleteInvestment(actor, id) {
+  assertActor(actor)
+  await assertOwnedResource(prisma, 'investment', id, actor)
+
   return prisma.investment.delete({
-    where: {
-      id
-    }
+    where: ownerWhere(actor, { id })
   })
 }

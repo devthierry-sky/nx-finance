@@ -15,7 +15,7 @@ const operationSchema = z.object({
 
 export async function listAll(req, res) {
   try {
-    const operations = await ledger.listInvestmentTransactions()
+    const operations = await ledger.listInvestmentTransactions(req.auth)
     return res.status(200).json(operations)
   } catch (error) {
     return sendInvestmentError(error, res, 'Erro ao listar operações.')
@@ -24,7 +24,7 @@ export async function listAll(req, res) {
 
 export async function listByInvestment(req, res) {
   try {
-    const operations = await ledger.listInvestmentTransactions(req.params.id)
+    const operations = await ledger.listInvestmentTransactions(req.auth, req.params.id)
     return res.status(200).json(operations)
   } catch (error) {
     return sendInvestmentError(error, res, 'Erro ao listar operações.')
@@ -36,7 +36,7 @@ export async function create(req, res) {
   if (!data) return
 
   try {
-    const operation = await ledger.createInvestmentTransaction(req.params.id, data)
+    const operation = await ledger.createInvestmentTransaction(req.auth, req.params.id, data)
     return res.status(201).json(operation)
   } catch (error) {
     return sendInvestmentError(error, res, 'Erro ao criar operação.')
@@ -48,7 +48,7 @@ export async function update(req, res) {
   if (!data) return
 
   try {
-    const operation = await ledger.updateInvestmentTransaction(req.params.transactionId, data)
+    const operation = await ledger.updateInvestmentTransaction(req.auth, req.params.id, req.params.transactionId, data)
     return res.status(200).json(operation)
   } catch (error) {
     return sendInvestmentError(error, res, 'Erro ao atualizar operação.')
@@ -57,7 +57,7 @@ export async function update(req, res) {
 
 export async function remove(req, res) {
   try {
-    await ledger.deleteInvestmentTransaction(req.params.transactionId)
+    await ledger.deleteInvestmentTransaction(req.auth, req.params.id, req.params.transactionId)
     return res.status(200).json({ message: 'Operação excluída com sucesso.' })
   } catch (error) {
     return sendInvestmentError(error, res, 'Erro ao excluir operação.')

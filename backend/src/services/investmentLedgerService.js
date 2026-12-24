@@ -1,3 +1,4 @@
+
 import { prisma } from '../lib/prisma.js'
 import { formatDateOnly } from '../lib/dates.js'
 import { withSerializableRetry } from '../lib/prismaTransactions.js'
@@ -6,6 +7,7 @@ import {
   InvestmentPositionError,
   replayOperations
 } from './investmentPortfolioService.js'
+import { assertActor, ownerWhere, parentOwnerWhere, assertOwnedResource } from '../lib/scoping.js'
 
 const toDate = value => new Date(`${value}T00:00:00.000Z`)
 const round = value => Math.round((Number(value) + Number.EPSILON) * 100) / 100
@@ -103,22 +105,17 @@ function operationValues(input) {
   }
 }
 
-async function assertAsset(db, investmentId) {
-  const investment = await db.investment.findUnique({ where: { id: investmentId } })
-  if (!investment) {
-    const error = new Error('Investimento não encontrado.')
-    error.code = 'P2025'
-    throw error
-  }
-  return investment
+async function assertAsset(db, actor, investmentId) {
+  await assertOwnedResource(db, 'investment', investmentId, actor)
+  return { id: investmentId }
 }
 
-async function assertSellable(db, investmentId, saleDate, saleQuantity, excludeId = null) {
+async function assertSellable(db, actor, investmentId, saleDate, saleQuantity, excludeId = null) {
   const operations = await db.investmentTransaction.findMany({
-    where: {
+    where: parentOwnerWhere(actor, 'investment', {
       investmentId,
       ...(excludeId ? { id: { not: excludeId } } : {})
-    },
+    }),
     orderBy: [{ date: 'asc' }, { createdAt: 'asc' }]
   })
 
@@ -131,9 +128,15 @@ async function assertSellable(db, investmentId, saleDate, saleQuantity, excludeI
   }
 }
 
-export async function listInvestmentTransactions(investmentId = null) {
+export async function listInvestmentTransactions(actor, investmentId = null) {
+  assertActor(actor)
+
+  if (investmentId) {
+    await assertOwnedResource(prisma, 'investment', investmentId, actor)
+  }
+
   const operations = await prisma.investmentTransaction.findMany({
-    where: investmentId ? { investmentId } : undefined,
+    where: parentOwnerWhere(actor, 'investment', investmentId ? { investmentId } : {}),
     orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
     include: {
       investment: { select: { id: true, name: true, ticker: true, type: true } }
@@ -143,13 +146,13 @@ export async function listInvestmentTransactions(investmentId = null) {
   return operations.map(serializeOperation)
 }
 
-export async function createInvestmentTransaction(investmentId, input) {
+export async function createInvestmentTransaction(actor, investmentId, input) {
   const values = operationValues(input)
 
   return withSerializableRetry(async tx => {
-    await assertAsset(tx, investmentId)
+    await assertAsset(tx, actor, investmentId)
     if (input.type === 'sell') {
-      await assertSellable(tx, investmentId, input.date, values.quantity)
+      await assertSellable(tx, actor, investmentId, input.date, values.quantity)
     }
 
     const operation = await tx.investmentTransaction.create({
@@ -166,24 +169,29 @@ export async function createInvestmentTransaction(investmentId, input) {
   })
 }
 
-export async function updateInvestmentTransaction(id, input) {
+export async function updateInvestmentTransaction(actor, investmentId, id, input) {
   const values = operationValues(input)
 
   return withSerializableRetry(async tx => {
-    const current = await tx.investmentTransaction.findUnique({ where: { id } })
+    await assertAsset(tx, actor, investmentId)
+    const current = await tx.investmentTransaction.findFirst({
+      where: parentOwnerWhere(actor, 'investment', {
+        id,
+        investmentId
+      })
+    })
     if (!current) {
       const error = new Error('Operação não encontrada.')
       error.code = 'P2025'
       throw error
     }
 
-    await assertAsset(tx, current.investmentId)
     if (input.type === 'sell') {
-      await assertSellable(tx, current.investmentId, input.date, values.quantity, id)
+      await assertSellable(tx, actor, investmentId, input.date, values.quantity, id)
     }
 
     const operation = await tx.investmentTransaction.update({
-      where: { id },
+      where: { id: current.id },
       data: {
         type: input.type,
         date: toDate(input.date),
@@ -196,9 +204,24 @@ export async function updateInvestmentTransaction(id, input) {
   })
 }
 
-export async function deleteInvestmentTransaction(id) {
-  const operation = await prisma.investmentTransaction.delete({ where: { id } })
-  return serializeOperation(operation)
+export async function deleteInvestmentTransaction(actor, investmentId, id) {
+  return withSerializableRetry(async tx => {
+    await assertAsset(tx, actor, investmentId)
+    const current = await tx.investmentTransaction.findFirst({
+      where: parentOwnerWhere(actor, 'investment', {
+        id,
+        investmentId
+      })
+    })
+    if (!current) {
+      const error = new Error('Operação não encontrada.')
+      error.code = 'P2025'
+      throw error
+    }
+
+    const operation = await tx.investmentTransaction.delete({ where: { id: current.id } })
+    return serializeOperation(operation)
+  })
 }
 
 function incomeValues(input) {
@@ -240,13 +263,18 @@ function incomeValues(input) {
   }
 }
 
-export async function listIncomes(filters = {}) {
-  const where = {}
-  if (filters.investmentId) where.investmentId = filters.investmentId
-  if (filters.status) where.status = filters.status
-  if (filters.type) where.type = filters.type
+export async function listIncomes(actor, filters = {}, { requireInvestment = false } = {}) {
+  assertActor(actor)
+
+  if (requireInvestment && filters.investmentId) {
+    await assertOwnedResource(prisma, 'investment', filters.investmentId, actor)
+  }
+
+  const where = parentOwnerWhere(actor, 'investment')
+  if (filters.status) where.investment.status = filters.status
+  if (filters.type) where.investment.type = filters.type
   if (filters.year) {
-    where.paymentDate = {
+    where.investment.paymentDate = {
       gte: new Date(`${filters.year}-01-01T00:00:00.000Z`),
       lte: new Date(`${filters.year}-12-31T00:00:00.000Z`)
     }
@@ -263,11 +291,11 @@ export async function listIncomes(filters = {}) {
   return incomes.map(serializeIncome)
 }
 
-export async function createIncome(investmentId, input) {
+export async function createIncome(actor, investmentId, input) {
   const values = incomeValues(input)
 
   return withSerializableRetry(async tx => {
-    await assertAsset(tx, investmentId)
+    await assertAsset(tx, actor, investmentId)
     const income = await tx.investmentIncome.create({
       data: { investmentId, ...values }
     })
@@ -275,31 +303,54 @@ export async function createIncome(investmentId, input) {
   })
 }
 
-export async function updateIncome(id, input) {
+export async function updateIncome(actor, investmentId, id, input) {
   const values = incomeValues(input)
 
   return withSerializableRetry(async tx => {
-    const current = await tx.investmentIncome.findUnique({ where: { id } })
+    await assertAsset(tx, actor, investmentId)
+    const current = await tx.investmentIncome.findFirst({
+      where: parentOwnerWhere(actor, 'investment', {
+        id,
+        investmentId
+      })
+    })
     if (!current) {
       const error = new Error('Provento não encontrado.')
       error.code = 'P2025'
       throw error
     }
     const income = await tx.investmentIncome.update({
-      where: { id },
+      where: { id: current.id },
       data: values
     })
     return serializeIncome(income)
   })
 }
 
-export async function deleteIncome(id) {
-  const income = await prisma.investmentIncome.delete({ where: { id } })
-  return serializeIncome(income)
+export async function deleteIncome(actor, investmentId, id) {
+  return withSerializableRetry(async tx => {
+    await assertAsset(tx, actor, investmentId)
+    const current = await tx.investmentIncome.findFirst({
+      where: parentOwnerWhere(actor, 'investment', {
+        id,
+        investmentId
+      })
+    })
+    if (!current) {
+      const error = new Error('Provento não encontrado.')
+      error.code = 'P2025'
+      throw error
+    }
+
+    const income = await tx.investmentIncome.delete({ where: { id: current.id } })
+    return serializeIncome(income)
+  })
 }
 
-export async function getAllocationTargets() {
+export async function getAllocationTargets(actor) {
+  assertActor(actor)
   const targets = await prisma.investmentAllocationTarget.findMany({
+    where: ownerWhere(actor),
     orderBy: { assetClass: 'asc' }
   })
 
@@ -311,7 +362,8 @@ export async function getAllocationTargets() {
   }))
 }
 
-export async function setAllocationTargets(targets) {
+export async function setAllocationTargets(actor, targets) {
+  const userId = assertActor(actor)
   const normalized = targets.map(target => ({
     assetClass: target.assetClass,
     targetPercent: round(target.targetPercent)
@@ -334,10 +386,10 @@ export async function setAllocationTargets(targets) {
   return prisma.$transaction(async tx => {
     for (const target of normalized) {
       await tx.investmentAllocationTarget.upsert({
-        where: { assetClass: target.assetClass },
-        create: target,
+        where: { userId_assetClass: { userId, assetClass: target.assetClass } },
+        create: { userId, ...target },
         update: { targetPercent: target.targetPercent }
       })
     }
-  }).then(() => getAllocationTargets())
+  }).then(() => getAllocationTargets(actor))
 }

@@ -20,7 +20,7 @@ const incomeSchema = z.object({
 
 export async function listAll(req, res) {
   try {
-    const incomes = await ledger.listIncomes({
+    const incomes = await ledger.listIncomes(req.auth, {
       investmentId: req.query.investmentId,
       status: req.query.status,
       type: req.query.type,
@@ -34,7 +34,7 @@ export async function listAll(req, res) {
 
 export async function listByInvestment(req, res) {
   try {
-    const incomes = await ledger.listIncomes({ investmentId: req.params.id })
+    const incomes = await ledger.listIncomes(req.auth, { investmentId: req.params.id }, { requireInvestment: true })
     return res.status(200).json(incomes)
   } catch (error) {
     return sendInvestmentError(error, res, 'Erro ao listar proventos.')
@@ -46,7 +46,7 @@ export async function create(req, res) {
   if (!data) return
 
   try {
-    const income = await ledger.createIncome(req.params.id, data)
+    const income = await ledger.createIncome(req.auth, req.params.id, data)
     return res.status(201).json(income)
   } catch (error) {
     return sendInvestmentError(error, res, 'Erro ao criar provento.')
@@ -58,7 +58,7 @@ export async function update(req, res) {
   if (!data) return
 
   try {
-    const income = await ledger.updateIncome(req.params.incomeId, data)
+    const income = await ledger.updateIncome(req.auth, req.params.id, req.params.incomeId, data)
     return res.status(200).json(income)
   } catch (error) {
     return sendInvestmentError(error, res, 'Erro ao atualizar provento.')
@@ -67,7 +67,7 @@ export async function update(req, res) {
 
 export async function remove(req, res) {
   try {
-    await ledger.deleteIncome(req.params.incomeId)
+    await ledger.deleteIncome(req.auth, req.params.id, req.params.incomeId)
     return res.status(200).json({ message: 'Provento excluído com sucesso.' })
   } catch (error) {
     return sendInvestmentError(error, res, 'Erro ao excluir provento.')
@@ -76,7 +76,7 @@ export async function remove(req, res) {
 
 export async function sync(req, res) {
   try {
-    const result = await syncDividends(req.params.id)
+    const result = await syncDividends(req.auth, req.params.id)
     return res.status(200).json(result)
   } catch (error) {
     return sendInvestmentError(error, res, 'Erro ao sincronizar proventos.')

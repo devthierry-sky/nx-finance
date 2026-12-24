@@ -52,8 +52,8 @@ function handleError(res, error, operation) {
   console.error(`Erro ao ${operation} investimento:`, error)
   if (error.statusCode) {
     return res.status(error.statusCode).json({
-     message: error.message
-   })
+      message: error.message
+    })
   }
 
   if (error.code === 'P2025') {
@@ -70,7 +70,7 @@ function handleError(res, error, operation) {
 // Listar investimentos
 export async function listInvestments(req, res) {
   try {
-    const investments = await getAllInvestments()
+    const investments = await getAllInvestments(req.auth)
 
     return res.status(200).json(investments)
   } catch (error) {
@@ -83,7 +83,7 @@ export async function showInvestment(req, res) {
   try {
     const { id } = req.params
 
-    const investment = await getInvestmentById(id)
+    const investment = await getInvestmentById(req.auth, id)
 
     if (!investment) {
       return res.status(404).json({
@@ -109,7 +109,7 @@ export async function storeInvestment(req, res) {
       })
     }
 
-    const investment = await createInvestment(validation.data)
+    const investment = await createInvestment(req.auth, validation.data)
 
     return res.status(201).json(investment)
   } catch (error) {
@@ -137,7 +137,7 @@ export async function editInvestment(req, res) {
 
     const { id } = req.params
 
-    const investment = await updateInvestment(id, validation.data)
+    const investment = await updateInvestment(req.auth, id, validation.data)
 
     return res.status(200).json(investment)
   } catch (error) {
@@ -150,7 +150,7 @@ export async function removeInvestment(req, res) {
   try {
     const { id } = req.params
 
-    await deleteInvestment(id)
+    await deleteInvestment(req.auth, id)
 
     return res.status(200).json({
       message: 'Investimento excluído com sucesso.'

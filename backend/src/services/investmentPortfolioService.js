@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma.js'
 import { formatDateOnly } from '../lib/dates.js'
 import { ASSET_CLASSES, resolveAssetClass } from '../lib/assetClasses.js'
+import { assertActor, ownerWhere, parentOwnerWhere } from '../lib/scoping.js'
 
 const toNumber = value => (value === null || value === undefined ? null : Number(value))
 const round = (value, digits = 2) => {
@@ -271,25 +272,32 @@ function positionValue({ investment, replay, cdiLevels, today }) {
  * Consolida a carteira inteira a partir dos dados persistidos.
  * Nenhum valor é inventado: quando falta cotação, usa o custo e sinaliza.
  */
-export async function getPortfolio({ client = prisma, now = new Date() } = {}) {
+export async function getPortfolio(actor, { client = prisma, now = new Date() } = {}) {
+  assertActor(actor)
   const today = formatDateOnly(now)
 
   const investments = await client.investment.findMany({
+    where: ownerWhere(actor),
     orderBy: { name: 'asc' }
   })
   const operations = await client.investmentTransaction.findMany({
+    where: parentOwnerWhere(actor, 'investment'),
     orderBy: [{ date: 'asc' }, { createdAt: 'asc' }]
   })
   const incomes = await client.investmentIncome.findMany({
+    where: parentOwnerWhere(actor, 'investment'),
     orderBy: [{ paymentDate: 'asc' }]
   })
   const priceHistory = await client.investmentPriceHistory.findMany({
+    where: parentOwnerWhere(actor, 'investment'),
     orderBy: [{ investmentId: 'asc' }, { quotedAt: 'asc' }]
   })
   const benchmarkHistory = await client.investmentBenchmarkHistory.findMany({
     orderBy: [{ benchmark: 'asc' }, { date: 'asc' }]
   })
-  const targets = await client.investmentAllocationTarget.findMany()
+  const targets = await client.investmentAllocationTarget.findMany({
+    where: ownerWhere(actor)
+  })
 
   const operationsByInvestment = new Map()
   for (const operation of operations) {
@@ -587,20 +595,21 @@ export async function getPortfolio({ client = prisma, now = new Date() } = {}) {
  * do tipo investimento que NÃO estejam vinculadas a uma operação (evita dupla
  * contagem). Vendas, resgates, proventos e posições iniciais não entram.
  */
-export async function getMonthlyInvestmentTotals({ client = prisma } = {}) {
+export async function getMonthlyInvestmentTotals(actor, { client = prisma } = {}) {
+  assertActor(actor)
   const operations = await client.investmentTransaction.findMany({
-    where: { type: { in: ['buy', 'contribution'] } },
+    where: parentOwnerWhere(actor, 'investment', { type: { in: ['buy', 'contribution'] } }),
     select: { date: true, netAmount: true }
   })
   const linkedTransactions = await client.investmentTransaction.findMany({
-    where: { transactionId: { not: null } },
+    where: parentOwnerWhere(actor, 'investment', { transactionId: { not: null } }),
     select: { transactionId: true }
   })
   const linkedIds = new Set(
     linkedTransactions.map(item => item.transactionId).filter(Boolean)
   )
   const genericTransactions = await client.transaction.findMany({
-    where: { type: 'investment' },
+    where: ownerWhere(actor, { type: 'investment' }),
     select: { id: true, date: true, amount: true }
   })
 
@@ -626,9 +635,9 @@ export async function getMonthlyInvestmentTotals({ client = prisma } = {}) {
  * Visão simplificada usada pela interface: patrimônio, líquido investido,
  * resultado nominal, aportes do mês, distribuição, evolução e posições.
  */
-export async function getInvestmentOverview(options = {}) {
-  const portfolio = await getPortfolio(options)
-  const monthlyTotals = await getMonthlyInvestmentTotals(options)
+export async function getInvestmentOverview(actor, options = {}) {
+  const portfolio = await getPortfolio(actor, options)
+  const monthlyTotals = await getMonthlyInvestmentTotals(actor, options)
   const referenceDate = portfolio.referenceDate
   const currentMonth = monthKey(referenceDate)
   const currentValue = portfolio.summary.currentValue

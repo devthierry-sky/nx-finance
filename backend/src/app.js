@@ -1,4 +1,4 @@
-﻿import express from 'express'
+import express from 'express'
 import cors from 'cors'
 import { prisma } from './lib/prisma.js'
 import categoryRoutes from './routes/categoryRoutes.js'
@@ -11,6 +11,8 @@ import investmentIncomeRoutes from './routes/investmentIncomeRoutes.js'
 import investmentAllocationRoutes from './routes/investmentAllocationRoutes.js'
 import marketDataRoutes from './routes/marketDataRoutes.js'
 import maintenanceRoutes from './routes/maintenanceRoutes.js'
+import authRoutes from './routes/authRoutes.js'
+import { requireAuth } from './middleware/auth.js'
 import {
   createRateLimiter,
   requireMaintenanceAccess,
@@ -32,7 +34,7 @@ function isAllowedOrigin(origin) {
 
   try {
     const url = new URL(origin)
-    return (
+    return (process.env.NODE_ENV !== 'production' &&
       ['localhost', '127.0.0.1', '[::1]', '::1'].includes(url.hostname) &&
       ['http:', 'https:'].includes(url.protocol)
     )
@@ -47,7 +49,8 @@ app.use(cors({
     callback(null, isAllowedOrigin(origin))
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Accept', 'X-Monevo-Admin']
+  credentials: true,
+  allowedHeaders: ['Content-Type', 'Accept', 'X-NX-CSRF', 'X-Monevo-Admin', 'X-Monevo-Admin-Token']
 }))
 
 const apiLimiter = createRateLimiter({ windowMs: 60_000, max: 300 })
@@ -65,15 +68,18 @@ app.use(
 
 app.use(express.json({ limit: '1mb' }))
 app.use('/api', apiLimiter)
+app.use('/api/auth', authRoutes)
 
-app.use('/api/categories', categoryRoutes)
-app.use('/api/transactions', transactionRoutes)
-app.use('/api/recurring-bills', recurringBillRoutes)
-app.use('/api/budgets', budgetRoutes)
-app.use('/api/goals', goalRoutes)
-app.use('/api/investments', investmentRoutes)
-app.use('/api/investment-incomes', investmentIncomeRoutes)
-app.use('/api/investment-allocation-targets', investmentAllocationRoutes)
+app.use('/api/categories', requireAuth, categoryRoutes)
+app.use('/api/transactions', requireAuth, transactionRoutes)
+app.use('/api/recurring-bills', requireAuth, recurringBillRoutes)
+app.use('/api/budgets', requireAuth, budgetRoutes)
+app.use('/api/goals', requireAuth, goalRoutes)
+app.use('/api/investments', requireAuth, investmentRoutes)
+app.use('/api/investment-incomes', requireAuth, investmentIncomeRoutes)
+app.use('/api/investment-allocation-targets', requireAuth, investmentAllocationRoutes)
+// market-data: cotações e benchmarks públicos de referência permanecem sem auth;
+// operações de carteira/refresh são protegidas dentro dos respectivos controllers.
 app.use('/api/market-data', marketDataRoutes)
 
 app.get('/api/health', async (req, res) => {

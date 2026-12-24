@@ -1,6 +1,7 @@
 import { prisma } from '../../lib/prisma.js'
 import { brapiProvider, MarketDataError } from './brapiProvider.js'
 import { benchmarkProvider, BENCHMARKS } from './benchmarkProvider.js'
+import { assertActor, ownerWhere, assertOwnedResource } from '../../lib/scoping.js'
 
 const QUOTE_CACHE_TTL_MS = 5 * 60 * 1000
 const quoteCache = new Map()
@@ -37,7 +38,90 @@ export async function getQuote(ticker, { force = false } = {}) {
   return { ...quote, cached: false }
 }
 
-export async function refreshQuotes({ force = true } = {}) {
+/**
+ * Atualiza cotações apenas dos investimentos do actor.
+ */
+export async function refreshQuotesForActor(actor, { force = true } = {}) {
+  const userId = assertActor(actor)
+  const investments = await prisma.investment.findMany({
+    where: ownerWhere(actor, { ticker: { not: null } }),
+    orderBy: { name: 'asc' }
+  })
+
+  const updated = []
+  const failed = []
+
+  // Sequencial de propósito: respeita limites do provedor.
+  for (const investment of investments) {
+    const ticker = String(investment.ticker).trim().toUpperCase()
+    if (!ticker) continue
+
+    try {
+      const quote = await getQuote(ticker, { force })
+      const quotedAt = quote.marketTime instanceof Date ? quote.marketTime : new Date()
+
+      await prisma.investment.update({
+        where: ownerWhere(actor, { id: investment.id }),
+        data: {
+          marketPrice: quote.price,
+          marketPriceAt: quotedAt,
+          marketChange: quote.change,
+          marketChangePercent: quote.changePercent,
+          marketVolume: quote.volume,
+          marketSource: brapiProvider.name
+        }
+      })
+
+      await prisma.investmentPriceHistory.upsert({
+        where: {
+          investmentId_source_quotedAt: {
+            investmentId: investment.id,
+            source: brapiProvider.name,
+            quotedAt
+          }
+        },
+        create: {
+          investmentId: investment.id,
+          ticker,
+          price: quote.price,
+          change: quote.change,
+          changePercent: quote.changePercent,
+          volume: quote.volume,
+          source: brapiProvider.name,
+          quotedAt
+        },
+        update: {
+          price: quote.price,
+          change: quote.change,
+          changePercent: quote.changePercent,
+          volume: quote.volume
+        }
+      })
+
+      updated.push({ investmentId: investment.id, ticker, price: quote.price, quotedAt })
+    } catch (error) {
+      failed.push({
+        investmentId: investment.id,
+        ticker,
+        code: error.code ?? 'MARKET_DATA_ERROR',
+        message: error.message
+      })
+    }
+  }
+
+  return {
+    provider: brapiProvider.name,
+    configured: brapiProvider.isConfigured(),
+    updated,
+    failed
+  }
+}
+
+/**
+ * Rotina de sistema: atualiza TODOS os investimentos com ticker (usa-se apenas em job interno).
+ * Nunca altera userId.
+ */
+export async function refreshAllQuotesSystem({ force = false } = {}) {
   const investments = await prisma.investment.findMany({
     where: { ticker: { not: null } },
     orderBy: { name: 'asc' }
@@ -46,7 +130,6 @@ export async function refreshQuotes({ force = true } = {}) {
   const updated = []
   const failed = []
 
-  // Sequencial de propósito: respeita limites do provedor.
   for (const investment of investments) {
     const ticker = String(investment.ticker).trim().toUpperCase()
     if (!ticker) continue
@@ -95,7 +178,6 @@ export async function refreshQuotes({ force = true } = {}) {
 
       updated.push({ investmentId: investment.id, ticker, price: quote.price, quotedAt })
     } catch (error) {
-      // Preserva a última cotação válida; apenas reporta a falha.
       failed.push({
         investmentId: investment.id,
         ticker,
@@ -113,13 +195,9 @@ export async function refreshQuotes({ force = true } = {}) {
   }
 }
 
-export async function syncPriceHistory(investmentId, { range = '3mo' } = {}) {
-  const investment = await prisma.investment.findUnique({ where: { id: investmentId } })
-  if (!investment) {
-    const error = new Error('Investimento não encontrado.')
-    error.code = 'P2025'
-    throw error
-  }
+export async function syncPriceHistory(actor, investmentId, { range = '3mo' } = {}) {
+  assertActor(actor)
+  const investment = await assertOwnedResource(prisma, 'investment', investmentId, actor)
   if (!investment.ticker) {
     throw new MarketDataError('O investimento não possui ticker.', {
       code: 'MISSING_TICKER',
@@ -147,7 +225,10 @@ export async function syncPriceHistory(investmentId, { range = '3mo' } = {}) {
   return { inserted: result.count, received: rows.length }
 }
 
-export async function listPriceHistory(investmentId) {
+export async function listPriceHistory(actor, investmentId) {
+  assertActor(actor)
+  await assertOwnedResource(prisma, 'investment', investmentId, actor)
+
   const history = await prisma.investmentPriceHistory.findMany({
     where: { investmentId },
     orderBy: { quotedAt: 'desc' },
@@ -243,14 +324,11 @@ export async function listBenchmarks({ from, to } = {}) {
 
 /**
  * Sincroniza proventos do provedor como PREVISTOS (pending).
- * Nunca marca como recebido automaticamente. Idempotente por externalId.
+ * Nunca marca como recebido automaticamente. Idempotente por (investmentId, externalId).
  */
-export async function syncDividends(investmentId) {  const investment = await prisma.investment.findUnique({ where: { id: investmentId } })
-  if (!investment) {
-    const error = new Error('Investimento não encontrado.')
-    error.code = 'P2025'
-    throw error
-  }
+export async function syncDividends(actor, investmentId) {
+  assertActor(actor)
+  const investment = await assertOwnedResource(prisma, 'investment', investmentId, actor)
   if (!investment.ticker) {
     throw new MarketDataError('O investimento não possui ticker.', {
       code: 'MISSING_TICKER',
@@ -273,7 +351,7 @@ export async function syncDividends(investmentId) {  const investment = await pr
     }
 
     const existing = await prisma.investmentIncome.findUnique({
-      where: { externalId: item.externalId }
+      where: { investmentId_externalId: { investmentId, externalId: item.externalId } }
     })
 
     if (existing) {
@@ -322,11 +400,13 @@ export function getQuoteRefreshStatus() {
 }
 
 /**
- * Executa uma atualização com trava: nunca há duas em andamento.
+ * Executa uma atualização com trava por usuário: nunca há duas em andamento pelo mesmo usuário.
  * Registra última tentativa, último sucesso e último erro.
  */
-export async function runQuoteRefresh({ force = false, source = 'manual' } = {}) {
-  if (refreshPromise) {
+export async function runUserQuoteRefresh(actor, { force = false, source = 'manual' } = {}) {
+  const userId = assertActor(actor)
+
+  if (refreshPromise && refreshPromise._userId === userId) {
     return {
       skipped: true,
       reason: 'Já existe uma atualização em andamento.',
@@ -338,7 +418,7 @@ export async function runQuoteRefresh({ force = false, source = 'manual' } = {})
   refreshStatus.lastAttemptAt = new Date().toISOString()
   refreshStatus.lastError = null
 
-  refreshPromise = refreshQuotes({ force })
+  refreshPromise = refreshQuotesForActor(actor, { force })
     .then(result => {
       refreshStatus.lastSuccessAt = new Date().toISOString()
       refreshStatus.lastResult = {
@@ -358,12 +438,13 @@ export async function runQuoteRefresh({ force = false, source = 'manual' } = {})
       refreshPromise = null
     })
 
+  refreshPromise._userId = userId
   return refreshPromise
 }
 
 /**
  * Rotina periódica simples enquanto o servidor estiver ativo.
- * Sem filas, sem infraestrutura adicional; respeita cache e limites.
+ * Atualiza cotações de TODOS os usuários (job de sistema).
  */
 export function startAutomaticQuoteRefresh({
   intervalMs = Number(process.env.MARKET_REFRESH_INTERVAL_MS) || 15 * 60 * 1000
@@ -381,7 +462,7 @@ export function startAutomaticQuoteRefresh({
   }
 
   const tick = () => {
-    runQuoteRefresh({ force: false, source: 'auto' }).catch(error => {
+    refreshAllQuotesSystem({ force: false }).catch(error => {
       console.error('Falha na atualização automática de cotações:', error.message)
     })
   }
