@@ -354,3 +354,14 @@ model InvestmentAllocationTarget {
   @@index([userId])
   @@unique([userId, assetClass])
 }
+
+model Waitlist {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  name      String?
+  source    String   @default("landing")
+  createdAt DateTime @default(now())
+
+  @@index([email])
+  @@index([createdAt])
+}

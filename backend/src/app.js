@@ -12,6 +12,7 @@ import investmentAllocationRoutes from './routes/investmentAllocationRoutes.js'
 import marketDataRoutes from './routes/marketDataRoutes.js'
 import maintenanceRoutes from './routes/maintenanceRoutes.js'
 import authRoutes from './routes/authRoutes.js'
+import waitlistRoutes from './routes/waitlistRoutes.js'
 import { requireAuth } from './middleware/auth.js'
 import {
   createRateLimiter,
@@ -69,6 +70,7 @@ app.use(
 app.use(express.json({ limit: '1mb' }))
 app.use('/api', apiLimiter)
 app.use('/api/auth', authRoutes)
+app.use('/api/waitlist', waitlistRoutes)
 
 app.use('/api/categories', requireAuth, categoryRoutes)
 app.use('/api/transactions', requireAuth, transactionRoutes)
