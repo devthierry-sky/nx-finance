@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma.js'
 import { formatDateOnly } from '../lib/dates.js'
+import { assertActor, ownerWhere, assertOwnedResource } from '../lib/scoping.js'
 
 function serializeGoal(goal) {
   if (!goal) return null
@@ -12,25 +13,37 @@ function serializeGoal(goal) {
   }
 }
 
-export async function getAllGoals() {
+// Listar metas do actor
+export async function getAllGoals(actor) {
+  assertActor(actor)
   const goals = await prisma.goal.findMany({
+    where: ownerWhere(actor),
     orderBy: [{ deadline: 'asc' }, { createdAt: 'desc' }]
   })
 
   return goals.map(serializeGoal)
 }
 
-export async function getGoalById(id) {
-  const goal = await prisma.goal.findUnique({
-    where: { id }
-  })
+// Buscar meta por ID do actor
+export async function getGoalById(actor, id) {
+  assertActor(actor)
+  const goal = await assertOwnedResource(prisma, 'goal', id, actor)
 
   return serializeGoal(goal)
 }
 
-export async function createGoal(data) {
+// Criar meta do actor
+export async function createGoal(actor, data) {
+  const userId = assertActor(actor)
+
+  // Valida que a categoria (se informada) pertence ao mesmo actor
+  if (data.categoryId) {
+    await assertOwnedResource(prisma, 'category', data.categoryId, actor)
+  }
+
   const goal = await prisma.goal.create({
     data: {
+      userId,
       name: data.name,
       targetAmount: data.targetAmount,
       currentAmount: data.currentAmount ?? 0,
@@ -42,9 +55,18 @@ export async function createGoal(data) {
   return serializeGoal(goal)
 }
 
-export async function updateGoal(id, data) {
+// Atualizar meta do actor
+export async function updateGoal(actor, id, data) {
+  assertActor(actor)
+  await assertOwnedResource(prisma, 'goal', id, actor)
+
+  // Valida que a categoria (se informada) pertence ao mesmo actor
+  if (data.categoryId) {
+    await assertOwnedResource(prisma, 'category', data.categoryId, actor)
+  }
+
   const goal = await prisma.goal.update({
-    where: { id },
+    where: ownerWhere(actor, { id }),
     data: {
       name: data.name,
       targetAmount: data.targetAmount,
@@ -57,8 +79,12 @@ export async function updateGoal(id, data) {
   return serializeGoal(goal)
 }
 
-export async function deleteGoal(id) {
+// Excluir meta do actor
+export async function deleteGoal(actor, id) {
+  assertActor(actor)
+  await assertOwnedResource(prisma, 'goal', id, actor)
+
   return prisma.goal.delete({
-    where: { id }
+    where: ownerWhere(actor, { id })
   })
 }

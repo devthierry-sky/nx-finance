@@ -48,7 +48,7 @@ function handleServiceError(res, error) {
 
 export async function getAll(req, res) {
   try {
-    const goals = await goalService.getAllGoals()
+    const goals = await goalService.getAllGoals(req.auth)
     return res.status(200).json(goals)
   } catch (error) {
     return handleServiceError(res, error)
@@ -57,7 +57,7 @@ export async function getAll(req, res) {
 
 export async function getById(req, res) {
   try {
-    const goal = await goalService.getGoalById(req.params.id)
+    const goal = await goalService.getGoalById(req.auth, req.params.id)
 
     if (!goal) {
       return res.status(404).json({ error: 'Meta não encontrada.' })
@@ -80,7 +80,7 @@ export async function create(req, res) {
   }
 
   try {
-    const goal = await goalService.createGoal(result.data)
+    const goal = await goalService.createGoal(req.auth, result.data)
     return res.status(201).json(goal)
   } catch (error) {
     return handleServiceError(res, error)
@@ -98,7 +98,7 @@ export async function update(req, res) {
   }
 
   try {
-    const goal = await goalService.updateGoal(req.params.id, result.data)
+    const goal = await goalService.updateGoal(req.auth, req.params.id, result.data)
     return res.status(200).json(goal)
   } catch (error) {
     return handleServiceError(res, error)
@@ -107,7 +107,7 @@ export async function update(req, res) {
 
 export async function remove(req, res) {
   try {
-    await goalService.deleteGoal(req.params.id)
+    await goalService.deleteGoal(req.auth, req.params.id)
     return res.status(200).json({ message: 'Meta excluída com sucesso.' })
   } catch (error) {
     return handleServiceError(res, error)

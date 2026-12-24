@@ -110,7 +110,7 @@ function validate(schema, body, res) {
 
 export async function getAll(req, res) {
   try {
-    const bills = await recurringBillService.getAllRecurringBills()
+    const bills = await recurringBillService.getAllRecurringBills(req.auth)
     return res.status(200).json(bills)
   } catch (error) {
     return handleError(error, res, 'Erro ao buscar contas recorrentes.')
@@ -119,7 +119,7 @@ export async function getAll(req, res) {
 
 export async function getById(req, res) {
   try {
-    const bill = await recurringBillService.getRecurringBillById(req.params.id)
+    const bill = await recurringBillService.getRecurringBillById(req.auth, req.params.id)
 
     if (!bill) {
       return res.status(404).json({
@@ -138,7 +138,7 @@ export async function create(req, res) {
   if (!data) return
 
   try {
-    const bill = await recurringBillService.createRecurringBill(data)
+    const bill = await recurringBillService.createRecurringBill(req.auth, data)
     return res.status(201).json(bill)
   } catch (error) {
     return handleError(error, res, 'Erro ao criar conta recorrente.')
@@ -151,6 +151,7 @@ export async function update(req, res) {
 
   try {
     const bill = await recurringBillService.updateRecurringBill(
+      req.auth,
       req.params.id,
       data
     )
@@ -163,7 +164,7 @@ export async function update(req, res) {
 
 export async function remove(req, res) {
   try {
-    const result = await recurringBillService.deleteRecurringBill(req.params.id)
+    const result = await recurringBillService.deleteRecurringBill(req.auth, req.params.id)
     return res.status(200).json(result)
   } catch (error) {
     return handleError(error, res, 'Erro ao excluir conta recorrente.')
@@ -179,6 +180,7 @@ export async function markPaid(req, res) {
 
   try {
     const result = await recurringBillService.markOccurrencePaid(
+      req.auth,
       req.params.id,
       date.data
     )
@@ -198,6 +200,7 @@ export async function markUnpaid(req, res) {
 
   try {
     const result = await recurringBillService.markOccurrenceUnpaid(
+      req.auth,
       req.params.id,
       date.data
     )
@@ -225,6 +228,7 @@ export async function updateOccurrenceAmount(req, res) {
 
   try {
     const result = await recurringBillService.setOccurrenceAmount(
+      req.auth,
       req.params.id,
       date.data,
       amount.data
