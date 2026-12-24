@@ -1,4 +1,5 @@
 import { CalendarClock } from 'lucide-react'
+import { getOccurrenceTemporalStatus } from '../../services/recurringOccurrences.js'
 import { StatusBadge } from '../common'
 import '../../App.css'
 
@@ -15,39 +16,28 @@ function getFrequencyLabel(frequency) {
   return FREQUENCY_LABELS[frequency] || frequency
 }
 
-function getRelativeLabel(dueDate, status, today) {
-  if (status === 'paid') return 'Pago'
-
-  const due = new Date(`${dueDate}T00:00:00`)
-  if (Number.isNaN(due.getTime())) return ''
-
-  const diff = Math.round((due - today) / (1000 * 60 * 60 * 24))
-
-  if (diff === 0) return 'Vence hoje'
-  if (diff === 1) return 'Vence amanhã'
-  if (diff > 1) return `Vence em ${diff} dias`
-  return `Atrasado há ${Math.abs(diff)} dia${Math.abs(diff) !== 1 ? 's' : ''}`
+function formatDueDate(dueDate) {
+  const vencimento = new Date(`${dueDate}T00:00:00`)
+  if (Number.isNaN(vencimento.getTime())) return 'Sem data de vencimento'
+  return `Vence ${vencimento.toLocaleDateString('pt-BR')}`
 }
 
-function RecurringBills({ bills, currencyFormatter, onManage, onTogglePaid, busyId }) {
-  const hoje = new Date()
-  hoje.setHours(0, 0, 0, 0)
-
-  const getStatus = (bill) => {
-    if (bill.status === 'paid') return 'paid'
-    const vencimento = new Date(`${bill.dueDate}T00:00:00`)
-    if (Number.isNaN(vencimento.getTime())) return 'pending'
-    return vencimento < hoje ? 'overdue' : 'pending'
-  }
-
+function RecurringBills({
+  bills,
+  currencyFormatter,
+  onManage,
+  onTogglePaid,
+  busyId,
+  selectedMonth
+}) {
   return (
     <div className="recurring-bills">
       <div className="recurring-bills-header">
-        <h3 className="recurring-bills-title">
+        <h2 className="recurring-bills-title">
           <CalendarClock size={18} strokeWidth={2} aria-hidden="true" />
           Contas recorrentes
           <span className="recurring-bills-count">{bills.length}</span>
-        </h3>
+        </h2>
         {onManage && (
           <button type="button" className="btn btn-ghost btn-sm" onClick={onManage}>
             Gerenciar
@@ -58,8 +48,11 @@ function RecurringBills({ bills, currencyFormatter, onManage, onTogglePaid, busy
       <div className="recurring-bills-list">
         {bills.length > 0 ? (
           bills.map((bill) => {
-            const status = getStatus(bill)
-            const vencimento = new Date(`${bill.dueDate}T00:00:00`)
+            const { status, relativeLabel } = getOccurrenceTemporalStatus({
+              dueDate: bill.dueDate,
+              status: bill.status,
+              selectedMonth
+            })
 
             return (
               <div key={bill.id} className={`recurring-bill-item is-${status}`}>
@@ -74,14 +67,18 @@ function RecurringBills({ bills, currencyFormatter, onManage, onTogglePaid, busy
                   </div>
                   <div className="recurring-bill-meta-row">
                     <span className="recurring-bill-meta">
-                      Vence {vencimento.toLocaleDateString('pt-BR')}
+                      {formatDueDate(bill.dueDate)}
                     </span>
                     <span className="recurring-bill-separator" aria-hidden="true">•</span>
                     <span className="recurring-bill-meta">{getFrequencyLabel(bill.frequency)}</span>
-                    <span className="recurring-bill-separator" aria-hidden="true">•</span>
-                    <span className={`recurring-bill-relative is-${status}`}>
-                      {getRelativeLabel(bill.dueDate, status, hoje)}
-                    </span>
+                    {relativeLabel && (
+                      <>
+                        <span className="recurring-bill-separator" aria-hidden="true">•</span>
+                        <span className={`recurring-bill-relative is-${status}`}>
+                          {relativeLabel}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
 

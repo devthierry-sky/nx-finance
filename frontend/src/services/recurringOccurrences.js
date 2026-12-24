@@ -265,6 +265,49 @@ export function getNextOccurrenceForBill(bill, transactions, referenceDate = new
   return occurrences[0] || null
 }
 
+const OCCURRENCE_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/
+
+/**
+ * Derives an occurrence's status/label relative to the selected dashboard month.
+ * Only the current month uses day-relative labels; past and future months get
+ * unambiguous statuses so browsing history never shows misleading "due today".
+ */
+export function getOccurrenceTemporalStatus({
+  dueDate,
+  status,
+  selectedMonth,
+  now = new Date()
+} = {}) {
+  if (status === 'paid') return { status: 'paid', relativeLabel: 'Pago' }
+
+  const fallback = { status: 'pending', relativeLabel: '' }
+  const due = parseDateOnly(dueDate)
+  const today = parseDateOnly(now)
+  if (!due || !today || !selectedMonth || !OCCURRENCE_MONTH_RE.test(selectedMonth)) {
+    return fallback
+  }
+
+  const currentMonth = toDateOnlyString(today).slice(0, 7)
+  if (selectedMonth < currentMonth) {
+    return { status: 'overdue', relativeLabel: 'Não paga' }
+  }
+  if (selectedMonth > currentMonth) {
+    return { status: 'pending', relativeLabel: 'Agendada' }
+  }
+
+  const diff = Math.round((due.getTime() - today.getTime()) / ONE_DAY_MS)
+  if (diff < 0) {
+    const days = Math.abs(diff)
+    return {
+      status: 'overdue',
+      relativeLabel: `Atrasado há ${days} dia${days === 1 ? '' : 's'}`
+    }
+  }
+  if (diff === 0) return { status: 'pending', relativeLabel: 'Vence hoje' }
+  if (diff === 1) return { status: 'pending', relativeLabel: 'Vence amanhã' }
+  return { status: 'pending', relativeLabel: `Vence em ${diff} dias` }
+}
+
 export function getBillOccurrences(bill, transactions, periodStart, periodEnd) {
   if (!bill) return []
   return generateBillOccurrences(bill, periodStart, periodEnd, transactions || [])
