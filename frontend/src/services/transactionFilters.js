@@ -186,3 +186,27 @@ export function resetFilters(filters) {
     monthYear: filters.monthYear
   }
 }
+
+/**
+ * Build filters for a dashboard drill-down, preserving the chosen sort while
+ * clearing search and value range so the target list shows the clicked slice.
+ * @param {Object} currentFilters - Current transaction filters
+ * @param {Object} target - Drill-down target ({ type, categoryId, monthYear })
+ * @returns {Object} New filters
+ */
+export function createDrillDownFilters(
+  currentFilters,
+  { type = 'all', categoryId = null, monthYear } = {}
+) {
+  const defaults = createDefaultFilters()
+  return {
+    ...defaults,
+    monthYear: monthYear || currentFilters?.monthYear || defaults.monthYear,
+    type: type || 'all',
+    category: categoryId || 'all',
+    search: '',
+    valueRange: { min: '', max: '' },
+    sortBy: currentFilters?.sortBy || defaults.sortBy,
+    sortOrder: currentFilters?.sortOrder || defaults.sortOrder
+  }
+}
