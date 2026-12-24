@@ -1,0 +1,98 @@
+import { getCurrentMonthYear } from '../utils/formatters.js'
+import { getTotalByType, roundMoney } from './calculations.js'
+
+const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/
+
+export function shiftMonth(monthYear, delta) {
+  const match = MONTH_RE.exec(String(monthYear || ''))
+  if (!match) return getCurrentMonthYear()
+
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, 1)
+  const step = Number.isFinite(Number(delta)) ? Math.trunc(Number(delta)) : 0
+  date.setMonth(date.getMonth() + step)
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+}
+
+export function getMonthTotals(transactions, monthYear) {
+  if (!monthYear) return { income: 0, expense: 0, balance: 0 }
+
+  const monthTransactions = (transactions || []).filter(transaction =>
+    String(transaction?.date || '').startsWith(monthYear)
+  )
+  const income = getTotalByType(monthTransactions, 'income')
+  const expense = getTotalByType(monthTransactions, 'expense')
+
+  return { income, expense, balance: roundMoney(income - expense) }
+}
+
+export function getComparison(current, previous, previousMonthLabel = 'mês anterior') {
+  const cur = Number(current) || 0
+  const prev = Number(previous) || 0
+
+  if (prev <= 0) {
+    return {
+      direction: 'none',
+      changePercent: null,
+      label: cur > 0 ? 'Sem base no mês anterior' : 'Sem variação'
+    }
+  }
+
+  const rounded = Math.round(((cur - prev) / prev) * 1000) / 10
+
+  if (rounded === 0) {
+    return {
+      direction: 'flat',
+      changePercent: 0,
+      label: 'Estável vs. mês anterior'
+    }
+  }
+
+  const absolute = Math.abs(rounded)
+  const formatted = Number.isInteger(absolute)
+    ? String(absolute)
+    : absolute.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
+  return {
+    direction: rounded > 0 ? 'up' : 'down',
+    changePercent: rounded,
+    label: `${formatted}% vs. ${previousMonthLabel}`
+  }
+}
+
+export function getTrendTone(metric, direction) {
+  if (direction === 'flat' || direction === 'none') return 'neutral'
+  if (metric === 'expense') return direction === 'down' ? 'good' : 'bad'
+  return direction === 'up' ? 'good' : 'bad'
+}
+
+export function getSavingsRate(income, balance) {
+  const incomeValue = Number(income) || 0
+  if (incomeValue <= 0) return null
+  return Math.round(((Number(balance) || 0) / incomeValue) * 100)
+}
+
+export function getMonthlyTrend(transactions, endMonth, months = 6) {
+  const count = Math.max(1, Math.trunc(Number(months) || 6))
+  return Array.from({ length: count }, (_, index) => {
+    const month = shiftMonth(endMonth, index - (count - 1))
+    return { month, ...getMonthTotals(transactions, month) }
+  })
+}
+
+export function getRecentTransactionsForMonth(transactions, monthYear, limit = 6) {
+  const max = Math.max(0, Math.trunc(Number(limit) || 0))
+  if (!monthYear || max === 0) return []
+
+  return (transactions || [])
+    .filter(transaction => String(transaction?.date || '').startsWith(monthYear))
+    .sort((a, b) => {
+      const dateCmp = String(b.date || '').localeCompare(String(a.date || ''))
+      if (dateCmp !== 0) return dateCmp
+
+      const createdCmp = String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+      if (createdCmp !== 0) return createdCmp
+
+      return String(b.id || '').localeCompare(String(a.id || ''))
+    })
+    .slice(0, max)
+}
