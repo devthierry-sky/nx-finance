@@ -1,3 +1,4 @@
+import { logger } from '../lib/logger.js'
 import { z } from 'zod'
 
 import {
@@ -49,7 +50,7 @@ const investmentSchema = z.object({
 const updateInvestmentSchema = investmentSchema.partial()
 
 function handleError(res, error, operation) {
-  console.error(`Erro ao ${operation} investimento:`, error)
+  logger.error({ err: error }, `Erro ao ${operation} investimento`)
   if (error.statusCode) {
     return res.status(error.statusCode).json({
       message: error.message

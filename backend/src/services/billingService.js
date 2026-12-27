@@ -1,3 +1,4 @@
+import { logger } from '../lib/logger.js'
 import { prisma } from '../lib/prisma.js'
 import { assertActor } from '../lib/scoping.js'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
@@ -74,8 +75,12 @@ export async function getLatestSubscription(actor, db = prisma) {
   assertActor(actor)
   if (!db.subscription?.findFirst) return null
   return db.subscription.findFirst({
-    where: { userId: actor.userId },
-    orderBy: { createdAt: 'desc' }
+    where: {
+      userId: actor.userId,
+      status: { in: ['active', 'past_due'] },
+      currentPeriodEnd: { gt: new Date() }
+    },
+    orderBy: { currentPeriodEnd: 'desc' }
   })
 }
 
@@ -184,7 +189,7 @@ async function stripeRequest(path, { method = 'GET', params, idempotencyKey } = 
   }
   const result = await response.json().catch(() => ({}))
   if (!response.ok) {
-    console.error('Stripe API request failed:', response.status, result?.error?.type || 'unknown_error')
+    logger.error({ status: response.status, stripeErrorType: result?.error?.type || 'unknown_error' }, 'Stripe API request failed')
     throw billingError('O Stripe não conseguiu processar a operação.', 502, 'STRIPE_API_ERROR')
   }
   return result
@@ -326,6 +331,38 @@ export async function cancelSubscription(actor) {
     where: { id: sub.id },
     data: { cancelAtPeriodEnd: true }
   })
+}
+
+export async function deleteBillingForAccount(userId) {
+  const subscriptions = await prisma.subscription.findMany({
+    where: { userId, status: { in: ['active', 'past_due', 'incomplete'] } }
+  })
+  for (const sub of subscriptions) {
+    if (sub.interval === 'lifetime') continue
+    if (sub.provider !== 'stripe') {
+      throw billingError('Não foi possível encerrar a assinatura antes de excluir a conta.', 409, 'BILLING_PROVIDER_CANNOT_CANCEL')
+    }
+    if (sub.providerSubId.startsWith('sub_')) {
+      await stripeRequest(`/subscriptions/${encodeURIComponent(sub.providerSubId)}`, {
+        method: 'DELETE',
+        idempotencyKey: `nx-account-delete-${sub.id}`
+      })
+    } else if (sub.providerSubId.startsWith('cs_')) {
+      const session = await stripeRequest(`/checkout/sessions/${encodeURIComponent(sub.providerSubId)}`)
+      if (session.status === 'open') {
+        await stripeRequest(`/checkout/sessions/${encodeURIComponent(sub.providerSubId)}/expire`, {
+          method: 'POST',
+          params: {},
+          idempotencyKey: `nx-account-delete-${sub.id}`
+        })
+      } else if (session.status === 'complete' && typeof session.subscription === 'string') {
+        await stripeRequest(`/subscriptions/${encodeURIComponent(session.subscription)}`, {
+          method: 'DELETE',
+          idempotencyKey: `nx-account-delete-${sub.id}`
+        })
+      }
+    }
+  }
 }
 
 function verifyStripeSignature(rawBody, signatureHeader, secret, now = Date.now()) {

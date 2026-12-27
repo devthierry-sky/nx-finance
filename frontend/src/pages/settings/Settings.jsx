@@ -132,7 +132,7 @@ function ReconciliationReport({ reconciliation }) {
 
 function Settings() {
   const { confirm, notify } = useFeedback()
-  const { user } = useSession()
+  const { user, logout } = useSession()
   const [initialPreferences] = useState(() => readPreferences())
   const [monthlyLimit, setMonthlyLimit] = useState(() => Number(initialPreferences.monthlyLimit) || 2000)
   const [density, setDensity] = useState(() => initialPreferences.density === 'compact' ? 'compact' : 'comfortable')
@@ -158,6 +158,8 @@ function Settings() {
   const [billingLoading, setBillingLoading] = useState(true)
   const [billingAction, setBillingAction] = useState(false)
   const [emailAction, setEmailAction] = useState(false)
+  const [deleteConfirmation, setDeleteConfirmation] = useState('')
+  const [deletingAccount, setDeletingAccount] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -198,6 +200,28 @@ function Settings() {
       notify(error?.message || 'Não foi possível cancelar a renovação.', { tone: 'error' })
     } finally {
       setBillingAction(false)
+    }
+  }
+
+  const handleDeleteAccount = async () => {
+    const confirmed = await confirm({
+      title: 'Excluir sua conta e os dados financeiros?',
+      message: 'Todos os seus dados financeiros e sessões serão removidos. Assinaturas recorrentes serão encerradas no Stripe antes da exclusão. Não há reembolso automático.',
+      warning: 'Esta ação é permanente. Exporte um backup antes de continuar.',
+      confirmText: 'Excluir conta permanentemente',
+      cancelText: 'Manter conta',
+      variant: 'danger'
+    })
+    if (!confirmed) return
+    setDeletingAccount(true)
+    try {
+      await apiClient.delete('/auth/account', { body: { confirmation: deleteConfirmation } })
+      await logout()
+      window.location.replace('/')
+    } catch (error) {
+      notify(error?.message || 'Não foi possível excluir a conta.', { tone: 'error' })
+    } finally {
+      setDeletingAccount(false)
     }
   }
 
@@ -404,7 +428,7 @@ function Settings() {
           <div className="card-header"><h3 className="card-title">Conta e plano</h3></div>
           <CardContent>
             {user?.email && <p style={{ marginTop: 0 }}>E-mail: <strong>{user.email}</strong></p>}
-            {user?.email && !user.emailVerified && (
+            {user?.email && user.emailVerificationRequired && !user.emailVerified && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '16px' }}>
                 <p className="form-hint" style={{ margin: 0 }}>Confirme seu e-mail para proteger a conta e contratar um plano.</p>
                 <Button variant="secondary" onClick={requestEmailConfirmation} loading={emailAction}>Enviar confirmação</Button>
@@ -425,11 +449,13 @@ function Settings() {
                 {subscription && ['active', 'past_due'].includes(subscription.status) && subscription.interval !== 'lifetime' && !subscription.cancelAtPeriodEnd && (
                   <Button variant="ghost" onClick={handleCancelSubscription} loading={billingAction}>Cancelar renovação</Button>
                 )}
+                {!subscription && <Button variant="secondary" onClick={() => window.location.assign('/planos')}>Ver planos</Button>}
               </div>
             )}
           </CardContent>
         </Card>
       </section>
+
 
       <section className="section">
         <Card>
@@ -583,6 +609,19 @@ function Settings() {
           Salvar configurações
         </Button>
       </div>
+
+      <section className="section">
+        <Card>
+          <div className="card-header"><h3 className="card-title">Excluir conta</h3></div>
+          <CardContent>
+            <p className="form-hint" style={{ marginTop: 0 }}>A exclusão remove sua conta, sessões e dados financeiros. Assinaturas recorrentes serão encerradas antes da remoção.</p>
+            <div style={{ display: 'flex', alignItems: 'end', gap: '12px', flexWrap: 'wrap' }}>
+              <Input label="Digite EXCLUIR CONTA para habilitar" value={deleteConfirmation} onChange={event => setDeleteConfirmation(event.target.value)} />
+              <Button variant="danger" onClick={handleDeleteAccount} loading={deletingAccount} disabled={deleteConfirmation !== 'EXCLUIR CONTA'}>Excluir conta</Button>
+            </div>
+          </CardContent>
+        </Card>
+      </section>
 
       <Modal
         isOpen={isDataModalOpen}

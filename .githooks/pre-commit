@@ -1,0 +1,13 @@
+#!/bin/sh
+# Hook de pré-commit do NX FINANCE.
+# Ativar uma vez por clone: git config core.hooksPath .githooks
+set -e
+
+echo "pre-commit: lint do frontend..."
+npm --prefix frontend run lint
+
+echo "pre-commit: build do frontend..."
+npm --prefix frontend run build
+
+echo "pre-commit: testes unitários do backend..."
+npm --prefix backend run test:unit

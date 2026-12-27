@@ -1,3 +1,4 @@
+import { logger } from '../lib/logger.js'
 import {
   exportSnapshot,
   importSnapshot,
@@ -18,7 +19,7 @@ function handleError(error, res, action) {
     return res.status(error.statusCode).json({ error: error.message, code: error.code })
   }
 
-  console.error(error)
+  logger.error({ err: error })
   return res.status(500).json({ error: action })
 }
 

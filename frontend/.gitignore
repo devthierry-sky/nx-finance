@@ -21,3 +21,5 @@ dist-ssr
 *.sln
 *.sw?
 .originkit/
+test-results/
+playwright-report/

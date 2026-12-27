@@ -1,3 +1,4 @@
+import { logger } from '../lib/logger.js'
 import {
   getAllPlans,
   getPlanLimits,
@@ -88,7 +89,7 @@ export async function webhookHandler(req, res) {
     if (error.statusCode) {
       return res.status(error.statusCode).json({ error: error.message, code: error.code })
     }
-    console.error('Webhook error:', error)
+    logger.error({ err: error }, 'Webhook error')
     return res.status(500).json({ error: 'Erro ao processar webhook.', code: 'WEBHOOK_ERROR' })
   }
 }

@@ -1,3 +1,4 @@
+import { logger } from '../lib/logger.js'
 import { z } from 'zod'
 import * as goalService from '../services/goalService.js'
 
@@ -42,7 +43,7 @@ function handleServiceError(res, error) {
     return res.status(400).json({ error: 'Categoria inválida.' })
   }
 
-  console.error(error)
+  logger.error({ err: error })
   return res.status(500).json({ error: 'Erro interno do servidor.' })
 }
 

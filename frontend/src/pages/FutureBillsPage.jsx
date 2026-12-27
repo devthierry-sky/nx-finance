@@ -201,6 +201,15 @@ function FutureBillsPage() {
               <strong className="future-hero-total">{formatMoney(activeMonthData.total)}</strong>
               <span className="future-hero-meta">
                 {formatMonthFullLabel(activeMonth)} · {activeMonthData.items.length} {activeMonthData.items.length === 1 ? 'lançamento' : 'lançamentos'}
+                {activeMonthData.incomeTotal > 0 && (
+                  <>
+                    {' · '}Receitas: {formatMoney(activeMonthData.incomeTotal)}
+                    {' · '}Saldo previsto:{' '}
+                    <strong style={{ color: activeMonthData.projectedBalance >= 0 ? 'var(--color-success)' : 'var(--color-danger)' }}>
+                      {formatMoney(activeMonthData.projectedBalance)}
+                    </strong>
+                  </>
+                )}
               </span>
             </div>
 

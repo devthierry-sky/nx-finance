@@ -324,6 +324,15 @@ function Transactions({ onNavigate }) {
               Excluir ({selectedIds.size})
             </Button>
           )}
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => window.print()}
+            title="Imprimir ou salvar como PDF"
+          >
+            <FileText size={15} aria-hidden="true" />
+            Exportar PDF
+          </Button>
           <Button variant="primary" onClick={() => handleOpenModal()}>
             Nova movimentação
           </Button>
@@ -563,7 +572,16 @@ function Transactions({ onNavigate }) {
                     ? 'Comece adicionando sua primeira movimentação.'
                     : 'Tente ajustar os filtros ou o período selecionado.'}
                 </p>
-                <Button variant="primary" onClick={() => handleOpenModal()}>
+                <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => window.print()}
+            title="Imprimir ou salvar como PDF"
+          >
+            <FileText size={15} aria-hidden="true" />
+            Exportar PDF
+          </Button>
+          <Button variant="primary" onClick={() => handleOpenModal()}>
                   Adicionar movimentação
                 </Button>
               </>

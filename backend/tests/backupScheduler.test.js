@@ -4,7 +4,8 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { prisma } from '../src/lib/prisma.js'
-import { writeDailyBackup, runDailyBackupsForAllUsers } from '../src/services/backupSchedulerService.js'
+import { writeDailyBackup, runDailyBackupsForAllUsers, uploadBackupToS3 } from '../src/services/backupSchedulerService.js'
+import { createHash } from 'node:crypto'
 import { testActor } from './helpers.js'
 
 const directories = []
@@ -76,6 +77,40 @@ test('backup de todos os usuários grava um snapshot por usuário', async () => 
     const files = await readdir(join(directory, userId))
     assert.deepEqual(files, ['monevo-backup-2026-12-23.json'])
   }
+})
+
+test('espelhamento S3 assina o PUT (SigV4) e envia o arquivo', async () => {
+  const directory = await createDirectory()
+  const file = join(directory, 'monevo-backup-2026-12-23.json')
+  const content = '{"captured":true}'
+  await writeFile(file, content)
+
+  let captured = null
+  const result = await uploadBackupToS3(file, {
+    userId: 'user-a',
+    dateKey: '2026-12-23',
+    now: new Date('2026-12-23T10:00:00.000Z'),
+    env: {
+      BACKUP_S3_BUCKET: 'nx-backups',
+      BACKUP_S3_REGION: 'sa-east-1',
+      BACKUP_S3_ACCESS_KEY_ID: 'AKIDTEST',
+      BACKUP_S3_SECRET_ACCESS_KEY: 'segredo-teste'
+    },
+    fetchImpl: async (url, init) => {
+      captured = { url, init }
+      return { ok: true, status: 200 }
+    }
+  })
+
+  assert.equal(result.uploaded, true)
+  assert.equal(result.key, 'user-a/monevo-backup-2026-12-23.json')
+  assert.match(captured.url, /\/nx-backups\/user-a\/monevo-backup-2026-12-23\.json$/)
+  assert.equal(captured.init.method, 'PUT')
+  assert.match(captured.init.headers.Authorization, /^AWS4-HMAC-SHA256 Credential=AKIDTEST\/20261223\/sa-east-1\/s3\/aws4_request/)
+  assert.equal(
+    captured.init.headers['x-amz-content-sha256'],
+    createHash('sha256').update(content).digest('hex')
+  )
 })
 
 test('mesmo dia sobrescreve o arquivo e não duplica', async () => {

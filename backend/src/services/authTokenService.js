@@ -63,6 +63,12 @@ async function createToken({ db, userId, email, type, env = process.env, now = n
     ? 'Confirme que este endereço de e-mail pertence a você.'
     : 'Recebemos uma solicitação para redefinir a senha da sua conta.'
 
+  const recent = await db.authToken.findFirst({
+    where: { userId, type, createdAt: { gt: new Date(now.getTime() - 2 * 60 * 1000) } },
+    select: { id: true }
+  })
+  if (recent) return false
+  await db.authToken.deleteMany({ where: { expiresAt: { lt: now } } })
   await db.authToken.deleteMany({ where: { userId, type, consumedAt: null } })
   await db.authToken.create({
     data: {
@@ -124,8 +130,13 @@ export async function requestPasswordReset({ db, email, env = process.env }) {
 
 export async function resetPassword({ db, token, password, now = new Date() }) {
   if (typeof token !== 'string' || token.length > 256) return false
-  const passwordHash = await hashPassword(password)
   const hashed = tokenHash(token)
+  const candidate = await db.authToken.findFirst({
+    where: { tokenHash: hashed, type: 'password_reset', consumedAt: null, expiresAt: { gt: now } },
+    select: { id: true }
+  })
+  if (!candidate) return false
+  const passwordHash = await hashPassword(password)
   return db.$transaction(async tx => {
     const authToken = await tx.authToken.findFirst({
       where: { tokenHash: hashed, type: 'password_reset', consumedAt: null, expiresAt: { gt: now } }

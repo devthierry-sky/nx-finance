@@ -31,7 +31,11 @@ export function getFutureMonthsForecast(
     let scheduledCents = 0
     let recurringCents = 0
 
+    let incomeCents = 0
     for (const tx of txList) {
+      if (tx?.type === 'income' && String(tx?.date || '').startsWith(month)) {
+        incomeCents += Math.round((Number(tx.amount) || 0) * 100)
+      }
       if (tx?.type !== 'expense') continue
       const dateStr = String(tx?.date || '')
       if (!dateStr.startsWith(month)) continue
@@ -84,10 +88,14 @@ export function getFutureMonthsForecast(
     const scheduledTotal = roundMoney(scheduledCents / 100)
     const recurringTotal = roundMoney(recurringCents / 100)
     const total = roundMoney((scheduledCents + recurringCents) / 100)
+    const incomeTotal = roundMoney(incomeCents / 100)
+    const projectedBalance = roundMoney(incomeTotal - total)
 
     return {
       month,
       total,
+      incomeTotal,
+      projectedBalance,
       scheduledTotal,
       recurringTotal,
       items

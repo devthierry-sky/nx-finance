@@ -1,3 +1,4 @@
+import { logger } from '../lib/logger.js'
 import { createHash, randomBytes } from 'node:crypto'
 
 import { prisma } from '../lib/prisma.js'
@@ -11,6 +12,7 @@ import {
   sendVerificationEmail,
   verifyEmail
 } from '../services/authTokenService.js'
+import { deleteAccount } from '../services/accountService.js'
 import { OidcProviderAdapter, createOidcTx, serializeOidcTx, deserializeOidcTx, OIDC_TX_COOKIE } from '../services/oidcAdapter.js'
 import { clearSessionCookie, parseCookies, sessionCookie } from '../middleware/auth.js'
 import { z } from 'zod'
@@ -128,6 +130,17 @@ export async function resetPasswordHandler(req, res, next) {
   } catch (error) { return next(error) }
 }
 
+export async function deleteAccountHandler(req, res, next) {
+  if (req.body?.confirmation !== 'EXCLUIR CONTA') {
+    return res.status(400).json({ error: 'Digite EXCLUIR CONTA para confirmar.', code: 'ACCOUNT_DELETE_CONFIRMATION_REQUIRED' })
+  }
+  try {
+    await deleteAccount(req.auth)
+    res.setHeader('Set-Cookie', clearSessionCookie())
+    return res.json({ success: true })
+  } catch (error) { return next(error) }
+}
+
 function oidcAdapter() {
   return new OidcProviderAdapter({
     issuer: process.env.OIDC_ISSUER,
@@ -176,7 +189,12 @@ export async function session(req, res) {
   return res.json({
     authenticated: Boolean(req.auth),
     authMode: process.env.AUTH_MODE || 'required',
-    user: req.auth ? { id: req.auth.userId, email: user?.email || null, emailVerified: Boolean(user?.emailVerifiedAt) } : null,
+    user: req.auth ? {
+      id: req.auth.userId,
+      email: user?.email || null,
+      emailVerified: Boolean(user?.emailVerifiedAt),
+      emailVerificationRequired: isEmailVerificationRequired()
+    } : null,
     session: req.auth ? { id: req.auth.sessionId } : null
   })
 }
@@ -315,7 +333,7 @@ export async function callback(req, res) {
 
     return redirectToApp(req, res, returnTo)
   } catch (error) {
-    console.error('OIDC callback error:', error.code, error.message)
+    logger.error({ err: error, code: error.code }, 'OIDC callback error')
     // Limpa cookie de estado mesmo em erro para forçar novo login
     res.setHeader('Set-Cookie', `${OIDC_TX_COOKIE}=; HttpOnly; SameSite=Lax; Path=/api/auth/callback; Max-Age=0${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`)
     return redirectToApp(req, res, `/entrar?error=${encodeURIComponent(error.code || 'auth_failed')}`)

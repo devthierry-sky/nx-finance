@@ -184,6 +184,14 @@ npm run build   # build de produção do frontend
 
 No backend, `npm run test:unit` roda apenas os testes sem banco. A suíte completa de integração exige um PostgreSQL de teste: o `DATABASE_URL` deve apontar para um banco terminado em `_test` (ou `ALLOW_TEST_DB_MUTATION=1` explícito) — a suíte se recusa a rodar contra o banco principal sem isso. Apenas registros descartáveis são criados e removidos; fluxos destrutivos (`replace`/`reset`) são testados dentro de transações revertidas.
 
+E2E com Playwright + axe (landing sem violações sérias de acessibilidade e cadastro pela UI até o painel), a partir de `frontend/` — requer o Chromium do Playwright (`npx playwright install chromium`) e usa o banco `*_test`:
+
+```bash
+npm run e2e
+```
+
+Hook de pré-commit (lint + build do frontend e testes unitários do backend) em `.githooks/`; ative uma vez por clone com `git config core.hooksPath .githooks`.
+
 Smoke test opcional frontend → backend (requer a API em execução), a partir de `frontend/`. Com `AUTH_MODE=required`, informe um cookie de sessão válido em `MONEVO_SESSION_COOKIE`:
 
 ```bash

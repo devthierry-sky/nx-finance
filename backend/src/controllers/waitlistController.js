@@ -1,3 +1,4 @@
+import { logger } from '../lib/logger.js'
 import { createWaitlistEntry, waitlistLimiter } from '../services/waitlistService.js'
 
 export { waitlistLimiter }
@@ -26,7 +27,7 @@ export async function waitlistHandler(req, res) {
     if (error.statusCode) {
       return res.status(error.statusCode).json({ error: error.message, code: error.code })
     }
-    console.error('Waitlist error:', error)
+    logger.error({ err: error }, 'Waitlist error')
     return res.status(500).json({ error: 'Erro ao inscrever na lista de espera.', code: 'WAITLIST_ERROR' })
   }
 }

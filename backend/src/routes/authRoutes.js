@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { optionalAuth, requireCsrfProtection } from '../middleware/auth.js'
+import { optionalAuth, requireAuth, requireCsrfProtection } from '../middleware/auth.js'
 import { createRateLimiter } from '../middleware/security.js'
 import * as controller from '../controllers/authController.js'
 const router = Router()
@@ -13,6 +13,7 @@ router.post('/verification/request', passwordAuthLimiter, requireCsrfProtection,
 router.post('/verification/confirm', passwordAuthLimiter, requireCsrfProtection, controller.confirmEmail)
 router.post('/password/reset/request', passwordAuthLimiter, requireCsrfProtection, controller.requestPasswordResetHandler)
 router.post('/password/reset', passwordAuthLimiter, requireCsrfProtection, controller.resetPasswordHandler)
+router.delete('/account', passwordAuthLimiter, requireAuth, controller.deleteAccountHandler)
 router.get('/login', controller.login)
 router.get('/callback', controller.callback)
 router.get('/logout-url', controller.logoutUrl)

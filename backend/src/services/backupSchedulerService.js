@@ -1,4 +1,6 @@
-import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises'
+import { logger } from '../lib/logger.js'
+import { createHash, createHmac } from 'node:crypto'
+import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { exportSnapshot } from './maintenanceService.js'
@@ -64,7 +66,74 @@ export async function writeDailyBackup({
     }
   }
 
-  return { file, pruned, userId }
+  let s3Key = null
+  if (isS3MirrorConfigured()) {
+    try {
+      const uploaded = await uploadBackupToS3(file, { userId, dateKey })
+      s3Key = uploaded.key
+    } catch (error) {
+      logger.error({ err: error, userId }, 'Falha no espelhamento do backup (S3)')
+    }
+  }
+
+  return { file, pruned, userId, ...(s3Key ? { s3Key } : {}) }
+}
+
+export function isS3MirrorConfigured(env = process.env) {
+  return Boolean(env.BACKUP_S3_BUCKET && env.BACKUP_S3_ACCESS_KEY_ID && env.BACKUP_S3_SECRET_ACCESS_KEY)
+}
+
+function sha256Hex(data) {
+  return createHash('sha256').update(data).digest('hex')
+}
+
+function hmac(key, data) {
+  return createHmac('sha256', key).update(data).digest()
+}
+
+/**
+ * Espelha o snapshot em armazenamento S3-compatível (AWS S3, R2, MinIO...)
+ * via PUT assinado (SigV4), sem SDK. Configuração por BACKUP_S3_* no
+ * ambiente; sem bucket/credenciais, nada é enviado. Falha aqui nunca
+ * derruba o backup local (quem chama trata o erro).
+ */
+export async function uploadBackupToS3(filePath, { userId, dateKey, env = process.env, fetchImpl = fetch, now = new Date() } = {}) {
+  const bucket = env.BACKUP_S3_BUCKET
+  const region = env.BACKUP_S3_REGION || 'us-east-1'
+  const endpoint = (env.BACKUP_S3_ENDPOINT || `https://s3.${region}.amazonaws.com`).replace(/\/+$/, '')
+  const key = `${userId}/monevo-backup-${dateKey}.json`
+
+  const body = await readFile(filePath)
+  const payloadHash = sha256Hex(body)
+  const amzDate = now.toISOString().replace(/[:\-]|\.\d{3}/g, '')
+  const dateStamp = amzDate.slice(0, 8)
+  const host = new URL(endpoint).host
+  const canonicalUri = `/${bucket}/${key}`
+  const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`
+  const signedHeaders = 'host;x-amz-content-sha256;x-amz-date'
+  const canonicalRequest = ['PUT', canonicalUri, '', canonicalHeaders, signedHeaders, payloadHash].join('\n')
+  const scope = `${dateStamp}/${region}/s3/aws4_request`
+  const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope, sha256Hex(canonicalRequest)].join('\n')
+
+  const signingKey = hmac(hmac(hmac(hmac(`AWS4${env.BACKUP_S3_SECRET_ACCESS_KEY}`, dateStamp), region), 's3'), 'aws4_request')
+  const signature = createHmac('sha256', signingKey).update(stringToSign).digest('hex')
+  const authorization = `AWS4-HMAC-SHA256 Credential=${env.BACKUP_S3_ACCESS_KEY_ID}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`
+
+  const response = await fetchImpl(`${endpoint}${canonicalUri}`, {
+    method: 'PUT',
+    headers: {
+      Authorization: authorization,
+      'x-amz-content-sha256': payloadHash,
+      'x-amz-date': amzDate,
+      'content-type': 'application/json',
+      'content-length': String(body.length)
+    },
+    body
+  })
+  if (!response.ok) {
+    throw new Error(`Falha no upload do backup para S3 (HTTP ${response.status}).`)
+  }
+  return { uploaded: true, bucket, key }
 }
 
 export async function runAutomaticBackup({ actor, options = {}, runAll = false } = {}) {
@@ -113,7 +182,7 @@ export async function runDailyBackupsForAllUsers({ options = {}, client } = {}) 
       results.push({ userId: user.id, file: result.file, pruned: result.pruned })
     } catch (error) {
       results.push({ userId: user.id, error: error.message })
-      console.error(`Falha no backup do usuário ${user.id}:`, error.message)
+      logger.error({ err: error, userId: user.id }, 'Falha no backup do usuário')
     }
   }
   return results
@@ -143,7 +212,7 @@ export function startAutomaticBackup({
           runAll: true
         })
     run.catch(error => {
-      console.error('Falha no backup automático:', error.message)
+      logger.error({ err: error }, 'Falha no backup automático')
     })
   }
 

@@ -1,3 +1,4 @@
+import { logger } from '../../lib/logger.js'
 import { prisma } from '../../lib/prisma.js'
 import { brapiProvider, MarketDataError } from './brapiProvider.js'
 import { benchmarkProvider, BENCHMARKS } from './benchmarkProvider.js'
@@ -463,7 +464,7 @@ export function startAutomaticQuoteRefresh({
 
   const tick = () => {
     refreshAllQuotesSystem({ force: false }).catch(error => {
-      console.error('Falha na atualização automática de cotações:', error.message)
+      logger.error({ err: error }, 'Falha na atualização automática de cotações')
     })
   }
 

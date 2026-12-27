@@ -1,3 +1,4 @@
+import { logger } from './lib/logger.js'
 import express from 'express'
 import cors from 'cors'
 import { prisma } from './lib/prisma.js'
@@ -108,10 +109,12 @@ app.get('/api/health', async (req, res) => {
     res.status(200).json({
       status: 'ok',
       message: 'NX FINANCE API is running',
-      database: 'connected'
+      database: 'connected',
+      uptimeSeconds: Math.floor(process.uptime()),
+      timestamp: new Date().toISOString()
     })
   } catch (error) {
-    console.error('Health check error:', error)
+    logger.error({ err: error }, 'Health check error')
 
     res.status(503).json({
       status: 'error',
@@ -120,6 +123,12 @@ app.get('/api/health', async (req, res) => {
     })
   }
 })
+
+app.get('/api/live', (req, res) => res.status(200).json({
+  status: 'ok',
+  uptimeSeconds: Math.floor(process.uptime()),
+  timestamp: new Date().toISOString()
+}))
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Rota não encontrada.' })
@@ -135,7 +144,7 @@ app.use((error, req, res, next) => {
     return res.status(413).json({ error: 'Payload muito grande.' })
   }
 
-  console.error(error)
+  logger.error({ err: error })
   return res.status(500).json({ error: 'Erro interno do servidor.' })
 })
 

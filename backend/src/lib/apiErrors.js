@@ -1,3 +1,4 @@
+import { logger } from './logger.js'
 import { InvestmentPositionError } from '../services/investmentPortfolioService.js'
 import { MarketDataError } from '../services/marketData/brapiProvider.js'
 
@@ -29,6 +30,6 @@ export function sendInvestmentError(error, res, fallback = 'Erro ao processar a 
     return res.status(409).json({ error: 'Conflito ao processar. Tente novamente.' })
   }
 
-  console.error(error)
+  logger.error({ err: error })
   return res.status(500).json({ error: fallback })
 }

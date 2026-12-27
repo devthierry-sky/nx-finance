@@ -1,3 +1,4 @@
+import { logger } from '../lib/logger.js'
 import { z } from 'zod'
 import * as categoryService from '../services/categoryService.js'
 import { ScopingError } from '../lib/scoping.js'
@@ -33,7 +34,7 @@ export function handleError(error, res, action) {
     })
   }
 
-  console.error(error)
+  logger.error({ err: error })
   return res.status(500).json({ error: action })
 }
 

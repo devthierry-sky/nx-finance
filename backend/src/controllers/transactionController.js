@@ -1,3 +1,4 @@
+import { logger } from '../lib/logger.js'
 import { z } from 'zod'
 import * as transactionService from '../services/transactionService.js'
 import { parseTransactionPagination } from '../lib/transactionPagination.js'
@@ -97,7 +98,7 @@ export function handleError(error, res, action) {
     })
   }
 
-  console.error(error)
+  logger.error({ err: error })
   return res.status(500).json({ error: action })
 }
 

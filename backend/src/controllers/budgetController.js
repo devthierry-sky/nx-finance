@@ -1,3 +1,4 @@
+import { logger } from '../lib/logger.js'
 import { z } from 'zod'
 import * as budgetService from '../services/budgetService.js'
 import { ScopingError } from '../lib/scoping.js'
@@ -46,7 +47,7 @@ function handleServiceError(error, res, action) {
     })
   }
 
-  console.error(error)
+  logger.error({ err: error })
   return res.status(500).json({ error: `Erro ao ${action} orçamento.` })
 }
 

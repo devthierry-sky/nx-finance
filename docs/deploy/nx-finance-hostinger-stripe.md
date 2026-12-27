@@ -49,6 +49,9 @@ OIDC_ISSUER=https://accounts.google.com
 OIDC_CLIENT_ID=<client-id>
 OIDC_CLIENT_SECRET=<client-secret>
 OIDC_STATE_SECRET=<segredo-aleatório-com-pelo-menos-32-bytes>
+REQUIRE_VERIFIED_EMAIL=true
+RESEND_API_KEY=<chave-de-envio-transacional>
+RESEND_FROM_EMAIL=NX Finance <contas@<dominio-verificado>>
 DATABASE_URL=<URL PostgreSQL de produção com TLS conforme o provedor>
 STRIPE_SECRET_KEY=<chave Stripe do modo de teste durante homologação>
 STRIPE_WEBHOOK_SECRET=<segredo do endpoint de webhook de teste>
@@ -59,6 +62,20 @@ Não usar `legacy_local`, não colocar segredo Stripe em variáveis `VITE_*` e n
 ### Frontend
 
 Defina `VITE_API_URL=https://api.<domínio>/api` no build do frontend. Variáveis `VITE_*` entram no bundle; somente a URL pública da API pertence ali.
+
+O backend envia confirmação de e-mail e redefinição de senha pela API transacional do Resend. Verifique o domínio de envio antes de ativar `REQUIRE_VERIFIED_EMAIL=true`. A exclusão da conta encerra assinaturas recorrentes no Stripe e remove os dados do usuário; não inicia reembolso.
+
+### Operacao e monitoramento
+
+- Configure a verificacao externa de disponibilidade em `https://api.<dominio>/api/live` a cada minuto e alerte apos duas falhas consecutivas.
+- Use `https://api.<dominio>/api/health` como verificacao de prontidao: esse endpoint tambem testa o PostgreSQL e responde `503` se o banco estiver indisponivel.
+- Em Hostinger Web/Cloud, habilite snapshots/backups gerenciados do PostgreSQL no provedor do banco. A rotina JSON por usuario nao substitui backup integral e o backup automatico global do app fica desligado em modo multiusuario.
+- Defina retencao de ao menos 30 dias, mantenha uma copia cifrada fora da conta principal e ensaie restauracao em banco separado antes de atualizar producao.
+- Acompanhe logs da API e falhas de webhook; nao registre senhas, tokens de sessao, links de redefinicao ou segredos.
+
+### Homologacao obrigatoria
+
+Em ambiente isolado, aplique `npm run db:migrate` no backend e valide: cadastro nao verificado, confirmacao e expiracao do link, redefinicao de senha com revogacao de sessoes antigas, compra, reenvio do mesmo webhook, cancelamento, reembolso do Vitalicio, backup/restauracao e exclusao de conta. Use somente chaves Stripe de teste e um banco criado para homologacao.
 
 ### Stripe
 
@@ -87,12 +104,11 @@ Depois de validar a compra, renovação, falha de pagamento e cancelamento no mo
 1. Definir se o plano Básico é pago ou gratuito, os valores finais, eventual período de teste e as regras de cancelamento/reembolso.
 2. Configurar o domínio, DNS, TLS, frontend, API e PostgreSQL de produção.
 3. Configurar e validar Stripe Checkout e webhooks no modo de teste, incluindo reenvio de eventos.
-4. Implementar verificação de e-mail e recuperação de senha. O cadastro atual aceita e-mail e senha, mas não oferece esses fluxos.
+4. Verificar o domínio de envio no Resend e homologar confirmação de e-mail e redefinição de senha.
 5. Validar isolamento de dados, cobrança, migrações e builds no pipeline e em staging. As alterações locais atuais ainda não foram validadas neste preparo.
-6. Definir backup cifrado fora do servidor, retenção, alertas e ensaio de restauração. O backup automático global está desligado para autenticação multiusuário.
-7. Confirmar termos, privacidade, suporte, informações do vendedor e operação de exclusão/solicitações de titulares.
+6. Configurar backup cifrado do PostgreSQL fora do app, retenção, alertas e ensaio de restauração.
+7. Confirmar termos, privacidade, suporte, dados do vendedor e politica de reembolso. A exclusao de conta ja esta disponivel em Configuracoes.
 8. Revisar conteúdo público e documentação, que ainda conservam referências antigas ao Monevo.
-9. Adicionar gestão de assinatura e cancelamento dentro da conta; hoje o backend tem a rota, mas a interface não oferece essa gestão.
 
 ## Critérios de homologação
 
