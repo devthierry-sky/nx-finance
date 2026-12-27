@@ -439,17 +439,31 @@ function RecurringBillsPage() {
                           {nextOccurrence.status === 'paid'
                             ? <RotateCcw size={14} strokeWidth={2} aria-hidden="true" />
                             : <Check size={14} strokeWidth={2} aria-hidden="true" />}
-                          {nextOccurrence.status === 'paid' ? 'Desmarcar pagamento' : 'Marcar como pago'}
+                          {nextOccurrence.status === 'paid' ? 'Desmarcar' : 'Marcar como pago'}
                         </Button>
                       )}
-                      <Button variant="ghost" size="sm" onClick={() => handleOpenModal(bill)}>
-                        <Pencil size={14} strokeWidth={2} aria-hidden="true" />
-                        Editar
-                      </Button>
-                      <Button variant="ghost" size="sm" className="btn-danger-ghost" onClick={() => handleDelete(bill.id)}>
-                        <Trash2 size={14} strokeWidth={2} aria-hidden="true" />
-                        Excluir
-                      </Button>
+                      <div className="recurring-bill-actions-secondary">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="btn-icon"
+                          onClick={() => handleOpenModal(bill)}
+                          aria-label="Editar"
+                          title="Editar"
+                        >
+                          <Pencil size={14} strokeWidth={2} aria-hidden="true" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="btn-icon btn-danger-ghost"
+                          onClick={() => handleDelete(bill.id)}
+                          aria-label="Excluir"
+                          title="Excluir"
+                        >
+                          <Trash2 size={14} strokeWidth={2} aria-hidden="true" />
+                        </Button>
+                      </div>
                     </div>
                   </CardContent>
                 </Card>

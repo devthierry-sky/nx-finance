@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import {
   ArrowUpDown,
+  BarChart3,
   CalendarClock,
   ChevronLeft,
   ChevronRight,
@@ -24,6 +25,7 @@ const menuItems = [
   { id: 'investments', label: 'Investimentos', icon: 'TrendingUp' },
   { id: 'categories', label: 'Categorias', icon: 'Tags' },
   { id: 'recurring-bills', label: 'Contas recorrentes', icon: 'CalendarClock' },
+  { id: 'future-bills', label: 'Contas futuras', icon: 'BarChart3' },
   { id: 'settings', label: 'Configurações', icon: 'Settings' }
 ]
 
@@ -35,10 +37,10 @@ const iconComponents = {
   TrendingUp,
   Tags,
   CalendarClock,
+  BarChart3,
   Settings,
   ChevronLeft,
   ChevronRight,
-  Wallet
 }
 
 export function Sidebar({ activePage, onNavigate, collapsed = false, onToggleCollapse, mobileOpen = false, onMobileClose, onOpenSearch }) {
@@ -89,25 +91,18 @@ export function Sidebar({ activePage, onNavigate, collapsed = false, onToggleCol
     >
       <div className="sidebar-header">
         <h2 className="sidebar-logo" id={mobileOpen ? 'mobile-sidebar-title' : undefined} aria-label="NX FINANCE">
-          <NxBrandLogo size={28} showBadge={false} className="sidebar-logo-mark" />
-          {!collapsed && <span className="sidebar-logo-text">NX FINANCE</span>}
+          <NxBrandLogo size={28} showBadge={false} showWordmark={!collapsed} className="sidebar-logo-mark" />
         </h2>
-        <Tooltip
-          content={collapsed ? 'Expandir menu' : 'Recolher menu'}
-          position="right"
-          disabled={!collapsed}
+        <button
+          className="sidebar-toggle"
+          onClick={() => onToggleCollapse?.(!collapsed)}
+          aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'}
+          aria-expanded={!collapsed}
         >
-          <button
-            className="sidebar-toggle"
-            onClick={() => onToggleCollapse?.(!collapsed)}
-            aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'}
-            aria-expanded={!collapsed}
-          >
-            {collapsed
-              ? <ChevronRight size={18} strokeWidth={2} aria-hidden="true" />
-              : <ChevronLeft size={18} strokeWidth={2} aria-hidden="true" />}
-          </button>
-        </Tooltip>
+          {collapsed
+            ? <ChevronRight size={18} strokeWidth={2} aria-hidden="true" />
+            : <ChevronLeft size={18} strokeWidth={2} aria-hidden="true" />}
+        </button>
       </div>
 
       <button

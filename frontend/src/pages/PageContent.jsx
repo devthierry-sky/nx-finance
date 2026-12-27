@@ -1,41 +1,55 @@
+import { lazy, Suspense } from 'react'
 import Dashboard from './Dashboard'
-import Transactions from './Transactions'
-import Budgets from './budgets/Budgets'
-import Goals from './goals/Goals'
-import Investments from './investments/Investments'
-import Categories from './categories/Categories'
-import Settings from './settings/Settings'
-import RecurringBills from './recurring-bills/RecurringBillsPage'
+import { LoadingState } from '../components/common/AsyncState'
+
+// Páginas internas carregadas sob demanda para reduzir o chunk inicial.
+// O Dashboard fica eager porque é a primeira tela após o login.
+const Transactions = lazy(() => import('./Transactions'))
+const Budgets = lazy(() => import('./budgets/Budgets'))
+const Goals = lazy(() => import('./goals/Goals'))
+const Investments = lazy(() => import('./investments/Investments'))
+const Categories = lazy(() => import('./categories/Categories'))
+const Settings = lazy(() => import('./settings/Settings'))
+const RecurringBills = lazy(() => import('./recurring-bills/RecurringBillsPage'))
+const FutureBillsPage = lazy(() => import('./FutureBillsPage'))
 
 function PageContent({ activePage, onNavigate }) {
+  let page
   switch (activePage) {
-    case 'dashboard':
-      return <Dashboard onNavigate={onNavigate} />
-
     case 'transactions':
-      return <Transactions onNavigate={onNavigate} />
-
+      page = <Transactions onNavigate={onNavigate} />
+      break
     case 'budgets':
-      return <Budgets onNavigate={onNavigate} />
-
+      page = <Budgets onNavigate={onNavigate} />
+      break
     case 'goals':
-      return <Goals />
-
+      page = <Goals />
+      break
     case 'investments':
-      return <Investments onNavigate={onNavigate} />
-
+      page = <Investments onNavigate={onNavigate} />
+      break
     case 'categories':
-      return <Categories />
-
+      page = <Categories />
+      break
     case 'recurring-bills':
-      return <RecurringBills />
-
+      page = <RecurringBills />
+      break
+    case 'future-bills':
+      page = <FutureBillsPage />
+      break
     case 'settings':
-      return <Settings />
-
+      page = <Settings />
+      break
+    case 'dashboard':
     default:
-      return <Dashboard onNavigate={onNavigate} />
+      page = <Dashboard onNavigate={onNavigate} />
   }
+
+  return (
+    <Suspense fallback={<LoadingState label="Carregando página…" />}>
+      {page}
+    </Suspense>
+  )
 }
 
 export default PageContent

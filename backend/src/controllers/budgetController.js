@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import * as budgetService from '../services/budgetService.js'
+import { ScopingError } from '../lib/scoping.js'
 
 const monthYearSchema = z.string().regex(
   /^\d{4}-(0[1-9]|1[0-2])$/,
@@ -18,6 +19,13 @@ const budgetSchema = z.object({
 })
 
 function handleServiceError(error, res, action) {
+  if (error instanceof ScopingError) {
+    const status = error.statusCode === 401 ? 401 : 404
+    return res.status(status).json({
+      error: status === 401 ? 'Autenticação necessária.' : 'Orçamento não encontrado.'
+    })
+  }
+
   if (error.code === 'P2025') {
     return res.status(404).json({ error: 'Orçamento não encontrado.' })
   }
@@ -44,7 +52,7 @@ function handleServiceError(error, res, action) {
 
 export async function getAll(req, res) {
   try {
-    const budgets = await budgetService.getAllBudgets()
+    const budgets = await budgetService.getAllBudgets(req.auth)
     return res.status(200).json(budgets)
   } catch (error) {
     return handleServiceError(error, res, 'buscar')
@@ -53,7 +61,7 @@ export async function getAll(req, res) {
 
 export async function getById(req, res) {
   try {
-    const budget = await budgetService.getBudgetById(req.params.id)
+    const budget = await budgetService.getBudgetById(req.params.id, req.auth)
 
     if (!budget) {
       return res.status(404).json({ error: 'Orçamento não encontrado.' })
@@ -75,7 +83,7 @@ export async function getByMonth(req, res) {
   }
 
   try {
-    const budgets = await budgetService.getBudgetsByMonth(validation.data)
+    const budgets = await budgetService.getBudgetsByMonth(validation.data, req.auth)
     return res.status(200).json(budgets)
   } catch (error) {
     return handleServiceError(error, res, 'buscar')
@@ -93,7 +101,7 @@ export async function create(req, res) {
   }
 
   try {
-    const budget = await budgetService.createBudget(validation.data)
+    const budget = await budgetService.createBudget(validation.data, req.auth)
     return res.status(201).json(budget)
   } catch (error) {
     return handleServiceError(error, res, 'criar')
@@ -113,7 +121,8 @@ export async function update(req, res) {
   try {
     const budget = await budgetService.updateBudget(
       req.params.id,
-      validation.data
+      validation.data,
+      req.auth
     )
 
     return res.status(200).json(budget)
@@ -124,7 +133,7 @@ export async function update(req, res) {
 
 export async function remove(req, res) {
   try {
-    await budgetService.deleteBudget(req.params.id)
+    await budgetService.deleteBudget(req.params.id, req.auth)
 
     return res.status(200).json({
       message: 'Orçamento excluído com sucesso.'

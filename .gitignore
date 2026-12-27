@@ -28,3 +28,4 @@ pnpm-debug.log*
 # Temporary development context
 frontend/dataService-usage.txt
 frontend/frontend-integration-context.txt
+strix_runs/

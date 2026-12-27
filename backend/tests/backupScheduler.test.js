@@ -1,12 +1,30 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { prisma } from '../src/lib/prisma.js'
-import { writeDailyBackup } from '../src/services/backupSchedulerService.js'
+import { writeDailyBackup, runDailyBackupsForAllUsers } from '../src/services/backupSchedulerService.js'
+import { testActor } from './helpers.js'
 
 const directories = []
+
+function makeSnapshotClient() {
+  const empty = { async findMany() { return [] } }
+  return {
+    category: empty,
+    investment: empty,
+    recurringBill: empty,
+    recurringBillOccurrence: empty,
+    transaction: empty,
+    budget: empty,
+    goal: empty,
+    investmentTransaction: empty,
+    investmentIncome: empty,
+    investmentPriceHistory: empty,
+    investmentAllocationTarget: empty
+  }
+}
 
 async function createDirectory() {
   const directory = await mkdtemp(join(tmpdir(), 'monevo-backup-'))
@@ -24,7 +42,9 @@ after(async () => {
 test('backup diário grava snapshot completo com nome por data', async () => {
   const directory = await createDirectory()
   const result = await writeDailyBackup({
+    actor: testActor,
     directory,
+    client: makeSnapshotClient(),
     now: new Date('2026-12-23T10:00:00.000Z')
   })
 
@@ -37,31 +57,56 @@ test('backup diário grava snapshot completo com nome por data', async () => {
   }
 })
 
+test('backup de todos os usuários grava um snapshot por usuário', async () => {
+  const directory = await createDirectory()
+  const client = {
+    ...makeSnapshotClient(),
+    user: {
+      async findMany() { return [{ id: 'user-a' }, { id: 'user-b' }] }
+    }
+  }
+
+  const results = await runDailyBackupsForAllUsers({
+    client,
+    options: { directory, now: new Date('2026-12-23T10:00:00.000Z') }
+  })
+
+  assert.deepEqual(results.map(result => result.userId), ['user-a', 'user-b'])
+  for (const userId of ['user-a', 'user-b']) {
+    const files = await readdir(join(directory, userId))
+    assert.deepEqual(files, ['monevo-backup-2026-12-23.json'])
+  }
+})
+
 test('mesmo dia sobrescreve o arquivo e não duplica', async () => {
   const directory = await createDirectory()
   const now = new Date('2026-12-23T10:00:00.000Z')
 
-  await writeDailyBackup({ directory, now })
-  await writeDailyBackup({ directory, now: new Date('2026-12-23T18:00:00.000Z') })
+  await writeDailyBackup({ actor: testActor, directory, client: makeSnapshotClient(), now })
+  await writeDailyBackup({ actor: testActor, directory, client: makeSnapshotClient(), now: new Date('2026-12-23T18:00:00.000Z') })
 
-  const files = (await readdir(directory)).filter(name => name.startsWith('monevo-backup-'))
+  const files = (await readdir(join(directory, testActor.userId))).filter(name => name.startsWith('monevo-backup-'))
   assert.deepEqual(files, ['monevo-backup-2026-12-23.json'])
 })
 
 test('retenção remove backups mais antigos que o limite', async () => {
   const directory = await createDirectory()
-  await writeFile(join(directory, 'monevo-backup-2026-01-01.json'), '{}')
-  await writeFile(join(directory, 'monevo-backup-2026-12-01.json'), '{}')
-  await writeFile(join(directory, 'arquivo-alheio.txt'), 'keep')
+  const userDirectory = join(directory, testActor.userId)
+  await mkdir(userDirectory, { recursive: true })
+  await writeFile(join(userDirectory, 'monevo-backup-2026-01-01.json'), '{}')
+  await writeFile(join(userDirectory, 'monevo-backup-2026-12-01.json'), '{}')
+  await writeFile(join(userDirectory, 'arquivo-alheio.txt'), 'keep')
 
   const result = await writeDailyBackup({
+    actor: testActor,
     directory,
+    client: makeSnapshotClient(),
     now: new Date('2026-12-23T10:00:00.000Z'),
     retentionDays: 30
   })
 
   assert.equal(result.pruned, 1)
-  const files = (await readdir(directory)).sort()
+  const files = (await readdir(join(directory, testActor.userId))).sort()
   assert.ok(!files.includes('monevo-backup-2026-01-01.json'))
   assert.ok(files.includes('monevo-backup-2026-12-01.json'))
   assert.ok(files.includes('arquivo-alheio.txt'))

@@ -1,3 +1,5 @@
+import { timingSafeEqual } from 'node:crypto'
+
 const LOOPBACK_ADDRESSES = new Set([
   '127.0.0.1',
   '::1',
@@ -21,11 +23,25 @@ export function requireMaintenanceAccess(req, res, next) {
   }
 
   const allowRemote = process.env.MAINTENANCE_ALLOW_REMOTE === 'true'
+  if (!allowRemote) {
+    if (!isLoopbackRequest(req)) {
+      return res.status(403).json({
+        error: 'Operação administrativa permitida apenas a partir do próprio computador.'
+      })
+    }
+    return next()
+  }
 
-  if (!allowRemote && !isLoopbackRequest(req)) {
-    return res.status(403).json({
-      error: 'Operação administrativa permitida apenas a partir do próprio computador.'
-    })
+  const expectedToken = process.env.MAINTENANCE_ADMIN_TOKEN
+  const providedToken = req.get('x-monevo-admin-token')
+  if (!expectedToken || !providedToken) {
+    return res.status(403).json({ error: 'Operação administrativa não autorizada.' })
+  }
+
+  const expected = Buffer.from(expectedToken, 'utf8')
+  const provided = Buffer.from(providedToken, 'utf8')
+  if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
+    return res.status(403).json({ error: 'Operação administrativa não autorizada.' })
   }
 
   return next()
@@ -73,5 +89,14 @@ export function securityHeaders(req, res, next) {
   res.setHeader('X-Frame-Options', 'DENY')
   res.setHeader('Referrer-Policy', 'no-referrer')
   res.setHeader('Cache-Control', 'no-store')
+  // A API responde JSON (o front-end é servido separadamente); a CSP é
+  // restritiva por padrão e só libera fontes do Google Fonts usadas pelo CSS.
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+  )
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  }
   next()
 }

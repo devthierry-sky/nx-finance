@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { formatDateOnly } from '../lib/dates.js'
-import { assertActor, ownerWhere, parentOwnerWhere } from '../lib/scoping.js'
+import { assertActor, ownerWhere } from '../lib/scoping.js'
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 const MONTH_YEAR_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/
@@ -405,29 +405,32 @@ function serializeGoal(goal) {
 }
 
 export async function exportSnapshot(actor, client = prisma) {
-  const userId = assertActor(actor)
+  assertActor(actor)
   // Sequencial: dentro de uma transação interativa o Prisma usa uma única
   // conexão e não suporta consultas concorrentes.
   const categories = await client.category.findMany({ where: ownerWhere(actor), orderBy: { name: 'asc' } })
+  const categoryIds = categories.map(item => item.id)
   const investments = await client.investment.findMany({ where: ownerWhere(actor), orderBy: { createdAt: 'asc' } })
+  const investmentIds = investments.map(item => item.id)
   const recurringBills = await client.recurringBill.findMany({ where: ownerWhere(actor), orderBy: { createdAt: 'asc' } })
+  const recurringBillIds = recurringBills.map(item => item.id)
   const recurringBillOccurrences = await client.recurringBillOccurrence.findMany({
-    where: parentOwnerWhere(actor, 'recurringBill'),
+    where: { recurringBillId: { in: recurringBillIds } },
     orderBy: [{ recurringBillId: 'asc' }, { dueDate: 'asc' }]
   })
   const transactions = await client.transaction.findMany({ where: ownerWhere(actor), orderBy: { date: 'asc' } })
   const budgets = await client.budget.findMany({ where: ownerWhere(actor), orderBy: [{ monthYear: 'asc' }, { createdAt: 'asc' }] })
   const goals = await client.goal.findMany({ where: ownerWhere(actor), orderBy: { createdAt: 'asc' } })
   const investmentTransactions = await client.investmentTransaction.findMany({
-    where: parentOwnerWhere(actor, 'investment'),
+    where: { investmentId: { in: investmentIds } },
     orderBy: [{ investmentId: 'asc' }, { date: 'asc' }, { createdAt: 'asc' }]
   })
   const investmentIncomes = await client.investmentIncome.findMany({
-    where: parentOwnerWhere(actor, 'investment'),
+    where: { investmentId: { in: investmentIds } },
     orderBy: [{ investmentId: 'asc' }, { paymentDate: 'asc' }]
   })
   const investmentPriceHistory = await client.investmentPriceHistory.findMany({
-    where: parentOwnerWhere(actor, 'investment'),
+    where: { investmentId: { in: investmentIds } },
     orderBy: [{ investmentId: 'asc' }, { quotedAt: 'asc' }]
   })
   // Benchmark é referência global compartilhada: não inclui no backup pessoal.
@@ -440,7 +443,7 @@ export async function exportSnapshot(actor, client = prisma) {
   return {
     version: 2,
     exportedAt: new Date().toISOString(),
-    userId,
+    userId: actor.userId,
     categories: categories.map(serializeCategory),
     investments: investments.map(serializeInvestment),
     recurringBills: recurringBills.map(serializeRecurringBill),
@@ -516,20 +519,21 @@ function serializeOccurrence(occurrence) {
   }
 }
 
-async function clearAll(tx) {
-  // Reset/restauração explícitos: apaga tudo em ordem segura de FKs.
-  const transactions = await tx.transaction.deleteMany()
-  const investmentTransactions = await tx.investmentTransaction.deleteMany()
-  const investmentIncomes = await tx.investmentIncome.deleteMany()
-  const investmentPriceHistory = await tx.investmentPriceHistory.deleteMany()
-  const investmentBenchmarkHistory = await tx.investmentBenchmarkHistory.deleteMany()
-  const investmentAllocationTargets = await tx.investmentAllocationTarget.deleteMany()
-  const recurringBillOccurrences = await tx.recurringBillOccurrence.deleteMany()
-  const recurringBills = await tx.recurringBill.deleteMany()
-  const budgets = await tx.budget.deleteMany()
-  const goals = await tx.goal.deleteMany()
-  const investments = await tx.investment.deleteMany()
-  const categories = await tx.category.deleteMany()
+async function clearAll(tx, actor) {
+  // Remove dados apenas do ator; históricos de benchmark são globais e mantidos.
+  const investmentWhere = { investment: ownerWhere(actor) }
+  const transactions = await tx.transaction.deleteMany({ where: ownerWhere(actor) })
+  const investmentTransactions = await tx.investmentTransaction.deleteMany({ where: investmentWhere })
+  const investmentIncomes = await tx.investmentIncome.deleteMany({ where: investmentWhere })
+  const investmentPriceHistory = await tx.investmentPriceHistory.deleteMany({ where: investmentWhere })
+  const investmentBenchmarkHistory = { count: 0 }
+  const investmentAllocationTargets = await tx.investmentAllocationTarget.deleteMany({ where: ownerWhere(actor) })
+  const recurringBillOccurrences = await tx.recurringBillOccurrence.deleteMany({ where: { recurringBill: ownerWhere(actor) } })
+  const recurringBills = await tx.recurringBill.deleteMany({ where: ownerWhere(actor) })
+  const budgets = await tx.budget.deleteMany({ where: ownerWhere(actor) })
+  const goals = await tx.goal.deleteMany({ where: ownerWhere(actor) })
+  const investments = await tx.investment.deleteMany({ where: ownerWhere(actor) })
+  const categories = await tx.category.deleteMany({ where: ownerWhere(actor) })
 
   return {
     transactions: transactions.count,
@@ -556,6 +560,7 @@ function createCounter() {
 }
 
 export async function importSnapshot(input, options = {}) {
+  const actor = assertActor(options.actor)
   const { mode, confirmation, data } = input
 
   if (mode === 'replace' && confirmation !== 'SUBSTITUIR') {
@@ -566,7 +571,7 @@ export async function importSnapshot(input, options = {}) {
   }
 
   const run = async tx => {
-    const cleared = mode === 'replace' ? await clearAll(tx) : null
+    const cleared = mode === 'replace' ? await clearAll(tx, actor) : null
     const warnings = []
     const report = {
       mode,
@@ -590,6 +595,7 @@ export async function importSnapshot(input, options = {}) {
     const categoryTypes = new Map()
     const investmentMap = new Map()
     const recurringBillMap = new Map()
+    const transactionMap = new Map()
 
     for (const [index, category] of data.categories.entries()) {
       const sourceKey = category.id ?? `category-${index}`
@@ -597,6 +603,9 @@ export async function importSnapshot(input, options = {}) {
         ? await tx.category.findUnique({ where: { id: category.id } })
         : null
 
+      if (existing && existing.userId !== actor.userId) {
+        throw new MaintenanceError('O backup contém um ID de categoria que pertence a outra conta.', 409)
+      }
       if (existing && (existing.type !== category.type ||
         existing.name.toLocaleLowerCase('pt-BR') !== category.name.toLocaleLowerCase('pt-BR'))) {
         pushWarning(warnings, `Categoria ${category.id} já existe com nome/tipo diferentes; mantida a versão do servidor.`)
@@ -605,6 +614,7 @@ export async function importSnapshot(input, options = {}) {
       if (!existing) {
         existing = await tx.category.findFirst({
           where: {
+            userId: actor.userId,
             type: category.type,
             name: { equals: category.name, mode: 'insensitive' }
           }
@@ -617,6 +627,7 @@ export async function importSnapshot(input, options = {}) {
         existing = await tx.category.create({
           data: {
             ...(category.id ? { id: category.id } : {}),
+            userId: actor.userId,
             name: category.name,
             type: category.type,
             icon: category.icon ?? null,
@@ -639,9 +650,13 @@ export async function importSnapshot(input, options = {}) {
         ? await tx.investment.findUnique({ where: { id: investment.id } })
         : null
 
+      if (existing && existing.userId !== actor.userId) {
+        throw new MaintenanceError('O backup contém um ID de investimento que pertence a outra conta.', 409)
+      }
       if (!existing) {
         existing = await tx.investment.findFirst({
           where: {
+            userId: actor.userId,
             type: investment.type,
             name: { equals: investment.name, mode: 'insensitive' }
           }
@@ -654,6 +669,7 @@ export async function importSnapshot(input, options = {}) {
         existing = await tx.investment.create({
           data: {
             ...(investment.id ? { id: investment.id } : {}),
+            userId: actor.userId,
             name: investment.name,
             type: investment.type,
             institution: investment.institution ?? '',
@@ -708,10 +724,14 @@ export async function importSnapshot(input, options = {}) {
       let existing = bill.id
         ? await tx.recurringBill.findUnique({ where: { id: bill.id } })
         : null
+      if (existing && existing.userId !== actor.userId) {
+        throw new MaintenanceError('O backup contém um ID de conta recorrente que pertence a outra conta.', 409)
+      }
 
       if (!existing) {
         existing = await tx.recurringBill.findFirst({
           where: {
+            userId: actor.userId,
             description: bill.description,
             startDate: toDate(bill.startDate),
             frequency: bill.frequency,
@@ -726,6 +746,7 @@ export async function importSnapshot(input, options = {}) {
         existing = await tx.recurringBill.create({
           data: {
             ...(bill.id ? { id: bill.id } : {}),
+            userId: actor.userId,
             description: bill.description,
             amount: bill.amount,
             amountMode: bill.amountMode,
@@ -762,6 +783,11 @@ export async function importSnapshot(input, options = {}) {
       const existing = await tx.recurringBillOccurrence.findUnique({ where })
 
       if (existing) {
+        const parent = await tx.recurringBill.findFirst({
+          where: ownerWhere(actor, { id: existing.recurringBillId }),
+          select: { id: true }
+        })
+        if (!parent) throw new MaintenanceError('Ocorrência pertence a outro usuário.', 400)
         await tx.recurringBillOccurrence.update({
           where: { id: existing.id },
           data: {
@@ -772,6 +798,20 @@ export async function importSnapshot(input, options = {}) {
         })
         report.recurringBillOccurrences.reused += 1
         return existing.id
+      }
+
+      if (id) {
+        const idCollision = await tx.recurringBillOccurrence.findUnique({ where: { id } })
+        if (idCollision) {
+          const parent = await tx.recurringBill.findFirst({
+            where: ownerWhere(actor, { id: idCollision.recurringBillId }),
+            select: { id: true }
+          })
+          if (!parent) throw new MaintenanceError('O backup contém um ID de ocorrência que pertence a outra conta.', 409)
+          pushWarning(warnings, 'Ocorrência com ID já usado foi ignorada para preservar o registro existente.')
+          report.recurringBillOccurrences.skipped += 1
+          return idCollision.id
+        }
       }
 
       const created = await tx.recurringBillOccurrence.create({
@@ -854,10 +894,12 @@ export async function importSnapshot(input, options = {}) {
     for (const transaction of data.transactions) {
       if (transaction.id) {
         const existing = await tx.transaction.findUnique({ where: { id: transaction.id } })
-        if (existing) {
+        if (existing && existing.userId === actor.userId) {
+          transactionMap.set(transaction.id, existing.id)
           report.transactions.skipped += 1
           continue
         }
+        if (existing) throw new MaintenanceError('O backup contém um ID de movimentação que pertence a outra conta.', 409)
       }
 
       const categoryId = transaction.categoryId
@@ -911,6 +953,7 @@ export async function importSnapshot(input, options = {}) {
       if (finalRecurringBillId && finalOccurrenceDate) {
         const existingOccurrenceTransaction = await tx.transaction.findFirst({
           where: {
+            userId: actor.userId,
             recurringBillId: finalRecurringBillId,
             recurringOccurrenceDate: finalOccurrenceDate
           }
@@ -926,6 +969,7 @@ export async function importSnapshot(input, options = {}) {
       await tx.transaction.create({
         data: {
           ...(transaction.id ? { id: transaction.id } : {}),
+          userId: actor.userId,
           description: transaction.description,
           amount: transaction.amount,
           type: transaction.type,
@@ -939,17 +983,19 @@ export async function importSnapshot(input, options = {}) {
           ...(toTimestamp(transaction.updatedAt) ? { updatedAt: toTimestamp(transaction.updatedAt) } : {})
         }
       })
+      if (transaction.id) transactionMap.set(transaction.id, transaction.id)
       report.transactions.created += 1
     }
 
     // Reconcilia ocorrências pagas com suas movimentações (histórico nunca é apagado).
     const occurrencesToLink = await tx.recurringBillOccurrence.findMany({
-      where: { isPaid: true, transactionId: null }
+      where: { isPaid: true, transactionId: null, recurringBill: ownerWhere(actor) }
     })
 
     for (const occurrence of occurrencesToLink) {
       const linked = await tx.transaction.findFirst({
         where: {
+          userId: actor.userId,
           recurringBillId: occurrence.recurringBillId,
           recurringOccurrenceDate: occurrence.dueDate
         }
@@ -984,10 +1030,13 @@ export async function importSnapshot(input, options = {}) {
       let existing = budget.id
         ? await tx.budget.findUnique({ where: { id: budget.id } })
         : null
+      if (existing && existing.userId !== actor.userId) {
+        throw new MaintenanceError('O backup contém um ID de orçamento que pertence a outra conta.', 409)
+      }
 
       if (!existing && categoryId) {
         existing = await tx.budget.findFirst({
-          where: { monthYear: budget.monthYear, categoryId }
+          where: { userId: actor.userId, monthYear: budget.monthYear, categoryId }
         })
       }
 
@@ -997,6 +1046,7 @@ export async function importSnapshot(input, options = {}) {
         await tx.budget.create({
           data: {
             ...(budget.id ? { id: budget.id } : {}),
+            userId: actor.userId,
             monthYear: budget.monthYear,
             categoryId,
             limit: budget.limit,
@@ -1016,10 +1066,13 @@ export async function importSnapshot(input, options = {}) {
       let existing = goal.id
         ? await tx.goal.findUnique({ where: { id: goal.id } })
         : null
+      if (existing && existing.userId !== actor.userId) {
+        throw new MaintenanceError('O backup contém um ID de meta que pertence a outra conta.', 409)
+      }
 
       if (!existing) {
         existing = await tx.goal.findFirst({
-          where: { name: goal.name, deadline: toDate(goal.deadline) }
+          where: { userId: actor.userId, name: goal.name, deadline: toDate(goal.deadline) }
         })
       }
 
@@ -1029,6 +1082,7 @@ export async function importSnapshot(input, options = {}) {
         await tx.goal.create({
           data: {
             ...(goal.id ? { id: goal.id } : {}),
+            userId: actor.userId,
             name: goal.name,
             targetAmount: goal.targetAmount,
             currentAmount: goal.currentAmount ?? 0,
@@ -1052,17 +1106,30 @@ export async function importSnapshot(input, options = {}) {
 
       let transactionId = null
       if (operation.transactionId) {
-        const linked = await tx.transaction.findUnique({ where: { id: operation.transactionId } })
+        const linkedId = transactionMap.get(operation.transactionId)
+        const linked = linkedId
+          ? await tx.transaction.findFirst({ where: ownerWhere(actor, { id: linkedId }) })
+          : null
         if (linked) transactionId = linked.id
         else pushWarning(warnings, `Operação ${operation.date}: movimentação vinculada não encontrada; vínculo removido.`)
       }
 
+      if (transactionId && !transactionMap.has(operation.transactionId)) transactionId = null
+
       let existing = operation.id
         ? await tx.investmentTransaction.findUnique({ where: { id: operation.id } })
         : null
+      if (existing) {
+        const parent = await tx.investment.findFirst({ where: ownerWhere(actor, { id: existing.investmentId }), select: { id: true } })
+        if (!parent) throw new MaintenanceError('O backup contém um ID de operação de investimento que pertence a outra conta.', 409)
+      }
 
       if (!existing && transactionId) {
         existing = await tx.investmentTransaction.findUnique({ where: { transactionId } })
+        if (existing) {
+          const parent = await tx.investment.findFirst({ where: ownerWhere(actor, { id: existing.investmentId }), select: { id: true } })
+          if (!parent) throw new MaintenanceError('O backup contém um vínculo de operação que pertence a outra conta.', 409)
+        }
       }
 
       if (existing) {
@@ -1101,9 +1168,17 @@ export async function importSnapshot(input, options = {}) {
       let existing = income.id
         ? await tx.investmentIncome.findUnique({ where: { id: income.id } })
         : null
+      if (existing) {
+        const parent = await tx.investment.findFirst({ where: ownerWhere(actor, { id: existing.investmentId }), select: { id: true } })
+        if (!parent) throw new MaintenanceError('O backup contém um ID de provento que pertence a outra conta.', 409)
+      }
 
       if (!existing && income.externalId) {
         existing = await tx.investmentIncome.findUnique({ where: { externalId: income.externalId } })
+        if (existing) {
+          const parent = await tx.investment.findFirst({ where: ownerWhere(actor, { id: existing.investmentId }), select: { id: true } })
+          if (!parent) throw new MaintenanceError('O backup contém um identificador de provento que pertence a outra conta.', 409)
+        }
       }
 
       if (existing) {
@@ -1152,6 +1227,10 @@ export async function importSnapshot(input, options = {}) {
           }
         }
       })
+      if (existing) {
+        const parent = await tx.investment.findFirst({ where: ownerWhere(actor, { id: existing.investmentId }), select: { id: true } })
+        if (!parent) throw new MaintenanceError('O backup contém um histórico de preço que pertence a outra conta.', 409)
+      }
 
       if (existing) {
         report.investmentPriceHistory.reused += 1
@@ -1175,33 +1254,17 @@ export async function importSnapshot(input, options = {}) {
       report.investmentPriceHistory.created += 1
     }
 
-    for (const benchmark of data.investmentBenchmarkHistory) {
-      const date = toDate(benchmark.date)
-      const existing = await tx.investmentBenchmarkHistory.findUnique({
-        where: { benchmark_date: { benchmark: benchmark.benchmark, date } }
-      })
-
-      if (existing) {
-        report.investmentBenchmarkHistory.reused += 1
-        continue
-      }
-
-      await tx.investmentBenchmarkHistory.create({
-        data: {
-          ...(benchmark.id ? { id: benchmark.id } : {}),
-          benchmark: benchmark.benchmark,
-          date,
-          value: benchmark.value,
-          source: benchmark.source,
-          ...(toTimestamp(benchmark.createdAt) ? { createdAt: toTimestamp(benchmark.createdAt) } : {})
-        }
-      })
-      report.investmentBenchmarkHistory.created += 1
-    }
+    report.investmentBenchmarkHistory.skipped = data.investmentBenchmarkHistory.length
 
     for (const target of data.investmentAllocationTargets) {
-      const existing = await tx.investmentAllocationTarget.findUnique({
-        where: { assetClass: target.assetClass }
+      if (target.id) {
+        const idCollision = await tx.investmentAllocationTarget.findUnique({ where: { id: target.id } })
+        if (idCollision && idCollision.userId !== actor.userId) {
+          throw new MaintenanceError('O backup contém um ID de alocação que pertence a outra conta.', 409)
+        }
+      }
+      const existing = await tx.investmentAllocationTarget.findFirst({
+        where: { userId: actor.userId, assetClass: target.assetClass }
       })
 
       if (existing) {
@@ -1212,6 +1275,7 @@ export async function importSnapshot(input, options = {}) {
       await tx.investmentAllocationTarget.create({
         data: {
           ...(target.id ? { id: target.id } : {}),
+          userId: actor.userId,
           assetClass: target.assetClass,
           targetPercent: target.targetPercent,
           ...(toTimestamp(target.createdAt) ? { createdAt: toTimestamp(target.createdAt) } : {}),
@@ -1256,6 +1320,7 @@ export async function importSnapshot(input, options = {}) {
 }
 
 export async function resetAllData(options = {}) {
-  if (options.client) return clearAll(options.client)
-  return prisma.$transaction(async tx => clearAll(tx), { timeout: 30000 })
+  const actor = assertActor(options.actor)
+  if (options.client) return clearAll(options.client, actor)
+  return prisma.$transaction(async tx => clearAll(tx, actor), { timeout: 30000 })
 }

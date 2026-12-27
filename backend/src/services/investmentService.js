@@ -2,6 +2,7 @@
 import { prisma } from '../lib/prisma.js'
 import { formatDateOnly } from '../lib/dates.js'
 import { assertActor, ownerWhere, assertOwnedResource, ScopingError } from '../lib/scoping.js'
+import { enforcePlanLimit } from './billingService.js'
 
 const toNumber = value => value === null || value === undefined
   ? null
@@ -51,7 +52,8 @@ export async function getInvestmentById(actor, id) {
 
 // Criar investimento do actor
 export async function createInvestment(actor, data) {
-  const userId = assertActor(actor)
+  const { userId } = assertActor(actor)
+  await enforcePlanLimit(actor, 'investments')
   const name = data.name.trim()
 
   const existing = await prisma.investment.findFirst({

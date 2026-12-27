@@ -17,7 +17,7 @@ function MonthlyTrendChart({ trend, formatMoney = String }) {
     <section className="section monthly-trend-section" aria-labelledby="monthly-trend-title">
       <div className="section-header">
         <div>
-          <h2 id="monthly-trend-title" className="section-title">Tendência de 6 meses</h2>
+          <h2 id="monthly-trend-title" className="section-title">Tendência de {items.length || 12} meses</h2>
           <p className="section-subtitle">Receitas e despesas ao longo do período</p>
         </div>
         <div className="trend-legend" aria-label="Legenda do gráfico">

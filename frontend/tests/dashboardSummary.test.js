@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { getCurrentMonthYear } from '../src/utils/formatters.js'
 import {
   getComparison,
+  getFutureExpensesTrend,
   getMonthTotals,
   getMonthlyTrend,
   getRecentTransactionsForMonth,
@@ -128,4 +129,35 @@ test('getRecentTransactionsForMonth filtra o mês e ordena com desempate estáve
   assert.deepEqual(transactions.map(item => item.id), original)
   assert.equal(getRecentTransactionsForMonth(transactions, '2026-11').length, 4)
   assert.deepEqual(getRecentTransactionsForMonth(null, '2026-11'), [])
+})
+
+test('getFutureExpensesTrend projeta os próximos meses somando despesas agendadas e recorrentes pendentes', () => {
+  const transactions = [
+    { id: '1', type: 'expense', amount: 250, date: '2026-12-10' },
+    { id: '2', type: 'expense', amount: 150, date: '2027-01-15' },
+    { id: '3', type: 'income', amount: 3000, date: '2027-01-10' },
+    { id: '4', type: 'expense', amount: 100, date: '2027-02-10', recurringBillId: 'bill-1', recurringOccurrenceDate: '2027-02-10' }
+  ]
+  const recurringBills = [
+    {
+      id: 'bill-1',
+      description: 'Internet',
+      amount: 100,
+      amountMode: 'fixed',
+      dueDay: 10,
+      frequency: 'monthly',
+      startDate: '2026-12-10',
+      paidOccurrences: ['2027-02-10']
+    }
+  ]
+
+  const forecast = getFutureExpensesTrend(transactions, recurringBills, '2026-12', 3)
+
+  assert.deepEqual(
+    forecast.map(item => item.month),
+    ['2027-01', '2027-02', '2027-03']
+  )
+  assert.deepEqual(forecast[0], { month: '2027-01', expense: 250, scheduled: 150, recurring: 100 })
+  assert.deepEqual(forecast[1], { month: '2027-02', expense: 100, scheduled: 100, recurring: 0 })
+  assert.deepEqual(forecast[2], { month: '2027-03', expense: 100, scheduled: 0, recurring: 100 })
 })

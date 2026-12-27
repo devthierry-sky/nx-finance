@@ -3,8 +3,26 @@
  * Requer a API rodando em http://localhost:3001 e usa apenas registros
  * descartáveis (prefixo "smoke-"), removidos ao final.
  *
+ * Autenticação: com AUTH_MODE=legacy_local a API resolve o ator local e
+ * nada é necessário. Com AUTH_MODE=required, informe um cookie de sessão
+ * válido na variável MONEVO_SESSION_COOKIE (ex.: "nx_session=<token>"),
+ * obtido de uma sessão de usuário com plano que permita investimentos.
+ *
  * Uso: node tests/integration/backend-smoke.mjs
+ *      $env:MONEVO_SESSION_COOKIE = 'nx_session=<token>'; node tests/integration/backend-smoke.mjs
  */
+
+const sessionCookie = process.env.MONEVO_SESSION_COOKIE
+if (sessionCookie) {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (input, init = {}) => {
+    const headers = new Headers(init.headers || {})
+    if (!headers.has('Cookie')) headers.set('Cookie', sessionCookie)
+    // Node não envia Origin; a proteção CSRF exige origem permitida em modos não-produtivos.
+    if (!headers.has('Origin')) headers.set('Origin', 'http://localhost:5173')
+    return originalFetch(input, { ...init, headers })
+  }
+}
 import assert from 'node:assert/strict'
 import { dataService } from '../../src/services/dataService.js'
 

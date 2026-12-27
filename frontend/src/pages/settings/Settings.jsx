@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react'
+﻿
+
+import { useEffect, useState } from 'react'
 import {
   buildBackup,
   clearLegacyData,
@@ -11,6 +13,8 @@ import {
   resetServerData
 } from '../../services/backupService'
 import { readPreferences, savePreferences, applyUiPreferences } from '../../services/preferences'
+import { apiClient } from '../../services/api/apiClient.js'
+import { useSession } from '../../context/sessionState.js'
 import {
   Button,
   Input,
@@ -128,9 +132,11 @@ function ReconciliationReport({ reconciliation }) {
 
 function Settings() {
   const { confirm, notify } = useFeedback()
-  const [monthlyLimit, setMonthlyLimit] = useState(2000)
-  const [density, setDensity] = useState('comfortable')
-  const [fontSize, setFontSize] = useState('medium')
+  const { user } = useSession()
+  const [initialPreferences] = useState(() => readPreferences())
+  const [monthlyLimit, setMonthlyLimit] = useState(() => Number(initialPreferences.monthlyLimit) || 2000)
+  const [density, setDensity] = useState(() => initialPreferences.density === 'compact' ? 'compact' : 'comfortable')
+  const [fontSize, setFontSize] = useState(() => ['small', 'medium', 'large'].includes(initialPreferences.fontSize) ? initialPreferences.fontSize : 'medium')
   const [isDataModalOpen, setIsDataModalOpen] = useState(false)
   const [exportData, setExportData] = useState('')
   const [isExporting, setIsExporting] = useState(false)
@@ -138,7 +144,7 @@ function Settings() {
 
   const [migrationPreview, setMigrationPreview] = useState(null)
   const [migrationReport, setMigrationReport] = useState(null)
-  const [migrationStatus, setMigrationStatus] = useState(null)
+  const [migrationStatus, setMigrationStatus] = useState(() => readMigrationStatus())
   const [isMigrating, setIsMigrating] = useState(false)
   const [isMigrationModalOpen, setIsMigrationModalOpen] = useState(false)
 
@@ -148,6 +154,52 @@ function Settings() {
   const [importError, setImportError] = useState('')
   const [importReport, setImportReport] = useState(null)
   const [isImporting, setIsImporting] = useState(false)
+  const [subscription, setSubscription] = useState(null)
+  const [billingLoading, setBillingLoading] = useState(true)
+  const [billingAction, setBillingAction] = useState(false)
+  const [emailAction, setEmailAction] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    apiClient.get('/billing/subscription')
+      .then(result => { if (active) setSubscription(result.subscription || null) })
+      .catch(() => { if (active) setSubscription(null) })
+      .finally(() => { if (active) setBillingLoading(false) })
+    return () => { active = false }
+  }, [])
+
+  const requestEmailConfirmation = async () => {
+    setEmailAction(true)
+    try {
+      await apiClient.post('/auth/verification/request', { email: user?.email })
+      notify('Se o e-mail ainda não estiver confirmado, enviaremos um link de confirmação.')
+    } catch (error) {
+      notify(error?.message || 'Não foi possível enviar o link de confirmação.', { tone: 'error' })
+    } finally {
+      setEmailAction(false)
+    }
+  }
+
+  const handleCancelSubscription = async () => {
+    const confirmed = await confirm({
+      title: 'Cancelar a renovação do plano?',
+      message: 'O plano continuará disponível até o fim do período já pago. Depois disso, a conta volta aos limites do Básico.',
+      confirmText: 'Cancelar renovação',
+      cancelText: 'Manter plano',
+      variant: 'danger'
+    })
+    if (!confirmed) return
+    setBillingAction(true)
+    try {
+      const result = await apiClient.post('/billing/subscription/cancel')
+      setSubscription(current => current ? { ...current, cancelAtPeriodEnd: result.cancelAtPeriodEnd } : current)
+      notify('A renovação foi cancelada. O acesso pago continua até o fim do período atual.')
+    } catch (error) {
+      notify(error?.message || 'Não foi possível cancelar a renovação.', { tone: 'error' })
+    } finally {
+      setBillingAction(false)
+    }
+  }
 
   const loadSettings = () => {
     const settings = readPreferences()
@@ -155,11 +207,6 @@ function Settings() {
     setDensity(settings.density === 'compact' ? 'compact' : 'comfortable')
     setFontSize(['small', 'medium', 'large'].includes(settings.fontSize) ? settings.fontSize : 'medium')
   }
-
-  useEffect(() => {
-    loadSettings()
-    setMigrationStatus(readMigrationStatus())
-  }, [])
 
   const saveSettings = () => {
     const settings = { monthlyLimit, density, fontSize }
@@ -186,9 +233,10 @@ function Settings() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `monevo-backup-${new Date().toISOString().split('T')[0]}.json`
+    a.download = `nx-finance-backup-${new Date().toISOString().split('T')[0]}.json`
     a.click()
     URL.revokeObjectURL(url)
+    try { localStorage.setItem('nx_last_backup_at', new Date().toISOString()) } catch { /* ignore */ }
   }
 
   const handleImportFile = (event) => {
@@ -350,6 +398,38 @@ function Settings() {
           <p className="page-header-subtitle">Gerencie suas preferências e dados do Monevo</p>
         </div>
       </header>
+
+      <section className="section">
+        <Card>
+          <div className="card-header"><h3 className="card-title">Conta e plano</h3></div>
+          <CardContent>
+            {user?.email && <p style={{ marginTop: 0 }}>E-mail: <strong>{user.email}</strong></p>}
+            {user?.email && !user.emailVerified && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '16px' }}>
+                <p className="form-hint" style={{ margin: 0 }}>Confirme seu e-mail para proteger a conta e contratar um plano.</p>
+                <Button variant="secondary" onClick={requestEmailConfirmation} loading={emailAction}>Enviar confirmação</Button>
+              </div>
+            )}
+            {billingLoading ? <p className="form-hint">Carregando plano…</p> : (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
+                <div>
+                  <p style={{ margin: '0 0 6px' }}><strong>Plano:</strong> {subscription?.plan === 'profissional' ? 'Profissional' : subscription?.plan === 'vitalicio' ? 'Vitalício' : 'Básico'}</p>
+                  <p className="form-hint" style={{ margin: 0 }}>
+                    {!subscription ? 'Sem assinatura paga ativa.' : subscription.cancelAtPeriodEnd
+                      ? `Renovação cancelada; acesso até ${new Date(subscription.currentPeriodEnd).toLocaleDateString('pt-BR')}.`
+                      : subscription.status === 'past_due' ? 'Pagamento pendente. Atualize a cobrança para manter o plano.'
+                        : subscription.interval === 'lifetime' ? 'Acesso vitalício.'
+                          : `Próxima renovação em ${new Date(subscription.currentPeriodEnd).toLocaleDateString('pt-BR')}.`}
+                  </p>
+                </div>
+                {subscription && ['active', 'past_due'].includes(subscription.status) && subscription.interval !== 'lifetime' && !subscription.cancelAtPeriodEnd && (
+                  <Button variant="ghost" onClick={handleCancelSubscription} loading={billingAction}>Cancelar renovação</Button>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </section>
 
       <section className="section">
         <Card>

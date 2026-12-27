@@ -1,5 +1,5 @@
 import { useEffect, useCallback, useRef } from 'react'
-import { useValueVisibility } from '../context/ValueVisibilityContext'
+import { useValueVisibility } from '../context/valueVisibility'
 
 function isEditableTarget(target) {
   if (!target) return false

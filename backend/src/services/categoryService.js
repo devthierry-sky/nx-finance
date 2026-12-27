@@ -1,5 +1,7 @@
 import { prisma } from '../lib/prisma.js'
 import { withSerializableRetry } from '../lib/prismaTransactions.js'
+import { assertActor, ownerWhere, ScopingError } from '../lib/scoping.js'
+import { enforcePlanLimit } from './billingService.js'
 
 const CATEGORY_TYPE_COLORS = {
   income: '#3fb950',
@@ -33,13 +35,13 @@ function categoryData(input) {
   }
 }
 
-async function assertUniqueName(db, name, type, excludeId = null) {
+async function assertUniqueName(db, name, type, actor, excludeId = null) {
   const key = categoryNameKey(name)
   const candidates = await db.category.findMany({
-    where: {
+    where: ownerWhere(actor, {
       type,
       ...(excludeId ? { id: { not: excludeId } } : {})
-    },
+    }),
     select: { id: true, name: true }
   })
 
@@ -52,51 +54,54 @@ async function assertUniqueName(db, name, type, excludeId = null) {
   }
 }
 
-async function countReferences(db, categoryId) {
-  const transactions = await db.transaction.count({ where: { categoryId } })
-  const budgets = await db.budget.count({ where: { categoryId } })
-  const goals = await db.goal.count({ where: { categoryId } })
-  const recurringBills = await db.recurringBill.count({ where: { categoryId } })
+async function countReferences(db, categoryId, actor) {
+  const where = ownerWhere(actor, { categoryId })
+  const transactions = await db.transaction.count({ where })
+  const budgets = await db.budget.count({ where })
+  const goals = await db.goal.count({ where })
+  const recurringBills = await db.recurringBill.count({ where })
 
   return { transactions, budgets, goals, recurringBills }
 }
 
-export async function getAllCategories() {
-  return prisma.category.findMany({
+export async function getAllCategories(actor, db = prisma) {
+  return db.category.findMany({
+    where: ownerWhere(actor),
     orderBy: {
       name: 'asc'
     }
   })
 }
 
-export async function getCategoryById(id) {
-  return prisma.category.findUnique({
-    where: { id }
+export async function getCategoryById(id, actor, db = prisma) {
+  return db.category.findFirst({
+    where: ownerWhere(actor, { id })
   })
 }
 
-export async function createCategory(input) {
+export async function createCategory(input, actor, db = prisma) {
+  const { userId } = assertActor(actor)
+  if (db.category?.count) {
+    const categoryCount = await db.category.count({ where: ownerWhere(actor) })
+    await enforcePlanLimit(actor, 'categories', categoryCount, db)
+  }
   const data = categoryData(input)
-  await assertUniqueName(prisma, data.name, data.type)
+  await assertUniqueName(db, data.name, data.type, actor)
 
-  return prisma.category.create({ data })
+  return db.category.create({ data: { ...data, userId } })
 }
 
-export async function updateCategory(id, input) {
+export async function updateCategory(id, input, actor, db = prisma) {
   const data = categoryData(input)
 
-  return prisma.$transaction(async tx => {
-    const existing = await tx.category.findUnique({ where: { id } })
-    if (!existing) {
-      const error = new Error('Categoria não encontrada.')
-      error.code = 'P2025'
-      throw error
-    }
+  return db.$transaction(async tx => {
+    const existing = await tx.category.findFirst({ where: ownerWhere(actor, { id }) })
+    if (!existing) throw new ScopingError(404)
 
-    await assertUniqueName(tx, data.name, data.type, id)
+    await assertUniqueName(tx, data.name, data.type, actor, id)
 
     if (existing.type !== data.type) {
-      const usage = await countReferences(tx, id)
+      const usage = await countReferences(tx, id, actor)
 
       if (Object.values(usage).some(count => count > 0)) {
         throw new CategoryError(
@@ -107,15 +112,20 @@ export async function updateCategory(id, input) {
     }
 
     return tx.category.update({
-      where: { id },
+      where: ownerWhere(actor, { id }),
       data
     })
   })
 }
 
-export async function deleteCategory(id, targetId = null) {
-  return withSerializableRetry(async tx => {
-    const category = await tx.category.findUnique({ where: { id } })
+export async function deleteCategory(
+  id,
+  actor,
+  targetId = null,
+  runTransaction = withSerializableRetry
+) {
+  return runTransaction(async tx => {
+    const category = await tx.category.findFirst({ where: ownerWhere(actor, { id }) })
 
     if (!category) {
       const error = new Error('Categoria não encontrada.')
@@ -124,10 +134,10 @@ export async function deleteCategory(id, targetId = null) {
     }
 
     if (!targetId) {
-      const usage = await countReferences(tx, id)
+      const usage = await countReferences(tx, id, actor)
 
       // As FKs usam ON DELETE SET NULL: o histórico é preservado sem categoria.
-      await tx.category.delete({ where: { id } })
+      await tx.category.delete({ where: ownerWhere(actor, { id }) })
 
       return {
         category,
@@ -140,7 +150,7 @@ export async function deleteCategory(id, targetId = null) {
       }
     }
 
-    const target = await tx.category.findUnique({ where: { id: targetId } })
+    const target = await tx.category.findFirst({ where: ownerWhere(actor, { id: targetId }) })
 
     if (!target) {
       throw new CategoryError('target', 'Categoria de destino não encontrada')
@@ -155,20 +165,20 @@ export async function deleteCategory(id, targetId = null) {
     }
 
     const transactions = await tx.transaction.updateMany({
-      where: { categoryId: id },
+      where: ownerWhere(actor, { categoryId: id }),
       data: { categoryId: targetId }
     })
     const goals = await tx.goal.updateMany({
-      where: { categoryId: id },
+      where: ownerWhere(actor, { categoryId: id }),
       data: { categoryId: targetId }
     })
     const recurringBills = await tx.recurringBill.updateMany({
-      where: { categoryId: id },
+      where: ownerWhere(actor, { categoryId: id }),
       data: { categoryId: targetId }
     })
 
     const sourceBudgets = await tx.budget.findMany({
-      where: { categoryId: id }
+      where: ownerWhere(actor, { categoryId: id })
     })
 
     let mergedBudgets = 0
@@ -176,7 +186,7 @@ export async function deleteCategory(id, targetId = null) {
     for (const budget of sourceBudgets) {
       const targetBudget = await tx.budget.findFirst({
         where: {
-          categoryId: targetId,
+          ...ownerWhere(actor, { categoryId: targetId }),
           monthYear: budget.monthYear,
           id: { not: budget.id }
         }
@@ -184,24 +194,24 @@ export async function deleteCategory(id, targetId = null) {
 
       if (targetBudget) {
         await tx.budget.update({
-          where: { id: targetBudget.id },
+          where: ownerWhere(actor, { id: targetBudget.id }),
           data: {
             limit: Math.round(
               (Number(targetBudget.limit) + Number(budget.limit)) * 100
             ) / 100
           }
         })
-        await tx.budget.delete({ where: { id: budget.id } })
+        await tx.budget.delete({ where: ownerWhere(actor, { id: budget.id }) })
         mergedBudgets += 1
       } else {
         await tx.budget.update({
-          where: { id: budget.id },
+          where: ownerWhere(actor, { id: budget.id }),
           data: { categoryId: targetId }
         })
       }
     }
 
-    await tx.category.delete({ where: { id } })
+    await tx.category.delete({ where: ownerWhere(actor, { id }) })
 
     return {
       category,

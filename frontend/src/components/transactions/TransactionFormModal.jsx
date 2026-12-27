@@ -1,5 +1,11 @@
+﻿
+
 import { useEffect, useState } from 'react'
 import { dataService } from '../../services/dataService'
+import {
+  buildMonthlyInstallmentDates,
+  formatInstallmentDescription
+} from '../../services/transactionInstallments'
 import {
   Button,
   Input,
@@ -20,6 +26,7 @@ function createEmptyForm(type = 'expense') {
     type,
     categoryId: '',
     date: getTodayString(),
+    endDate: '',
     notes: ''
   }
 }
@@ -37,6 +44,7 @@ function formFromTransaction(transaction) {
     type: transaction.type,
     categoryId: transaction.categoryId || '',
     date: transaction.date,
+    endDate: '',
     notes: transaction.notes || ''
   }
 }
@@ -48,8 +56,25 @@ export function TransactionFormModal({
   onSaved,
   defaultType = 'expense'
 }) {
+  if (!isOpen) return null
+  return (
+    <TransactionFormContent
+      onClose={onClose}
+      transaction={transaction}
+      onSaved={onSaved}
+      defaultType={defaultType}
+    />
+  )
+}
+
+function TransactionFormContent({
+  onClose,
+  transaction = null,
+  onSaved,
+  defaultType = 'expense'
+}) {
   const [categories, setCategories] = useState([])
-  const [categoriesLoading, setCategoriesLoading] = useState(false)
+  const [categoriesLoading, setCategoriesLoading] = useState(true)
   const [formData, setFormData] = useState(() =>
     transaction ? formFromTransaction(transaction) : createEmptyForm(defaultType)
   )
@@ -58,10 +83,7 @@ export function TransactionFormModal({
   const [isSaving, setIsSaving] = useState(false)
 
   useEffect(() => {
-    if (!isOpen) return
-
     const controller = new AbortController()
-    setCategoriesLoading(true)
 
     dataService.categories
       .getAll({ signal: controller.signal })
@@ -76,9 +98,12 @@ export function TransactionFormModal({
       })
 
     return () => controller.abort()
-  }, [isOpen])
+  }, [])
 
   const availableCategories = categories.filter(c => c.type === formData.type)
+  const installmentDates = !transaction && formData.endDate && formData.date && formData.endDate >= formData.date
+    ? buildMonthlyInstallmentDates(formData.date, formData.endDate)
+    : []
 
   const validateForm = () => {
     const newErrors = {}
@@ -87,6 +112,9 @@ export function TransactionFormModal({
     if (!formData.type) newErrors.type = 'Selecione o tipo'
     if (!formData.categoryId) newErrors.categoryId = 'Crie uma categoria antes de salvar esta movimentação.'
     if (!formData.date) newErrors.date = 'Informe a data'
+    if (!transaction && formData.endDate && formData.date && formData.endDate < formData.date) {
+      newErrors.endDate = 'A data final não pode ser anterior à data inicial.'
+    }
     setErrors(newErrors)
     return Object.keys(newErrors).length === 0
   }
@@ -95,8 +123,9 @@ export function TransactionFormModal({
     event.preventDefault()
     if (!validateForm() || isSaving) return
 
+    const baseDescription = formData.description.trim()
     const transactionData = {
-      description: formData.description.trim(),
+      description: baseDescription,
       amount: Number(formData.amount),
       type: formData.type,
       categoryId: formData.categoryId,
@@ -108,9 +137,21 @@ export function TransactionFormModal({
     setSubmitError('')
 
     try {
-      const savedTransaction = transaction
-        ? await dataService.transactions.update(transaction.id, transactionData)
-        : await dataService.transactions.create(transactionData)
+      let savedTransaction
+      if (transaction?.id) {
+        savedTransaction = await dataService.transactions.update(transaction.id, transactionData)
+      } else if (installmentDates.length > 1) {
+        for (let index = 0; index < installmentDates.length; index++) {
+          const created = await dataService.transactions.create({
+            ...transactionData,
+            description: formatInstallmentDescription(baseDescription, index, installmentDates.length),
+            date: installmentDates[index]
+          })
+          if (index === 0) savedTransaction = created
+        }
+      } else {
+        savedTransaction = await dataService.transactions.create(transactionData)
+      }
 
       onSaved?.(savedTransaction)
       onClose?.()
@@ -124,9 +165,9 @@ export function TransactionFormModal({
 
   return (
     <Modal
-      isOpen={isOpen}
+      isOpen
       onClose={onClose}
-      title={transaction ? 'Editar movimentação' : 'Nova movimentação'}
+      title={transaction?.id ? 'Editar movimentação' : 'Nova movimentação'}
       size="md"
     >
       <form onSubmit={handleSubmit} noValidate>
@@ -141,27 +182,43 @@ export function TransactionFormModal({
         />
         <div className="form-grid-2">
           <Input
-            name="amount"
-            label="Valor"
-            type="number"
-            step="0.01"
-            min="0.01"
-            value={formData.amount}
-            onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
-            error={errors.amount}
-            placeholder="Ex: 1500.00"
-            required
-          />
-          <Input
             name="date"
-            label="Data"
+            label={transaction?.id ? 'Data' : 'Data inicial'}
             type="date"
             value={formData.date}
             onChange={(e) => setFormData({ ...formData, date: e.target.value })}
             error={errors.date}
             required
           />
+          {!transaction?.id && (
+            <Input
+              name="endDate"
+              label="Data final (opcional)"
+              type="date"
+              min={formData.date || undefined}
+              value={formData.endDate}
+              onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
+              error={errors.endDate}
+            />
+          )}
         </div>
+        {installmentDates.length > 1 && (
+          <p className="form-hint" role="status">
+            Serão lançadas {installmentDates.length} movimentações mensais (de {installmentDates[0].split('-').reverse().join('/')} até {installmentDates[installmentDates.length - 1].split('-').reverse().join('/')}).
+          </p>
+        )}
+        <Input
+          name="amount"
+          label="Valor"
+          type="number"
+          step="0.01"
+          min="0.01"
+          value={formData.amount}
+          onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
+          error={errors.amount}
+          placeholder="Ex: 1500.00"
+          required
+        />
         <Select
           name="type"
           label="Tipo"
@@ -207,7 +264,7 @@ export function TransactionFormModal({
             Cancelar
           </Button>
           <Button variant="primary" type="submit" loading={isSaving}>
-            {transaction ? 'Salvar alterações' : 'Salvar movimentação'}
+            {transaction?.id ? 'Salvar alterações' : 'Salvar movimentação'}
           </Button>
         </div>
       </form>

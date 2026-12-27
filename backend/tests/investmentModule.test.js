@@ -13,17 +13,20 @@ import * as ledger from '../src/services/investmentLedgerService.js'
 import * as investmentService from '../src/services/investmentService.js'
 import {
   getQuote,
-  refreshQuotes,
+  refreshQuotesForActor,
   listPriceHistory,
   startAutomaticQuoteRefresh,
   stopAutomaticQuoteRefresh,
   getQuoteRefreshStatus
 } from '../src/services/marketData/marketDataService.js'
 import { exportSnapshot, importSnapshot, validateImportPayload } from '../src/services/maintenanceService.js'
-import { cleanupInvestment, unique } from './helpers.js'
+import { cleanupInvestment, unique, testActor, prepareIntegrationTest } from './helpers.js'
 
 const originalFetch = globalThis.fetch
 const originalToken = process.env.BRAPI_TOKEN
+const actor = testActor
+
+await prepareIntegrationTest()
 
 after(async () => {
   globalThis.fetch = originalFetch
@@ -106,7 +109,7 @@ test('posição inicial de referência: patrimônio e custo conhecidos', async (
 
   await assert.rejects(
     prisma.$transaction(async tx => {
-      const before = await getPortfolio({ client: tx })
+      const before = await getPortfolio(testActor, { client: tx })
       let expectedValue = 0
       let expectedCost = 0
       let mxrfInvestmentId = null
@@ -114,6 +117,7 @@ test('posição inicial de referência: patrimônio e custo conhecidos', async (
       for (const asset of assets) {
         const investment = await tx.investment.create({
           data: {
+            userId: testActor.userId,
             name: `${asset.name} ${unique('ref')}`,
             type: asset.type,
             ticker: asset.ticker,
@@ -142,6 +146,7 @@ test('posição inicial de referência: patrimônio e custo conhecidos', async (
       // informado, então NÃO é inventado: usa-se o próprio valor atual.
       const fixedIncome = await tx.investment.create({
         data: {
+          userId: testActor.userId,
           name: `CDB Inter ${unique('ref')}`,
           type: 'Renda Fixa',
           institution: 'Banco Inter',
@@ -180,7 +185,7 @@ test('posição inicial de referência: patrimônio e custo conhecidos', async (
         })
       }
 
-      const portfolio = await getPortfolio({ client: tx })
+      const portfolio = await getPortfolio(testActor, { client: tx })
       const summary = portfolio.summary
 
       // Delta: o banco pode já conter investimentos reais do usuário.
@@ -210,7 +215,7 @@ test('posição inicial de referência: patrimônio e custo conhecidos', async (
 class Rollback extends Error {}
 
 test('integração: compra, venda parcial, venda acima da posição e recálculo', async () => {
-  const investment = await investmentService.createInvestment({
+  const investment = await investmentService.createInvestment(testActor, {
     name: unique('Ativo'),
     type: 'Renda Variável',
     ticker: 'TEST3',
@@ -219,46 +224,46 @@ test('integração: compra, venda parcial, venda acima da posição e recálculo
   })
 
   try {
-    await ledger.createInvestmentTransaction(investment.id, {
+    await ledger.createInvestmentTransaction(testActor, investment.id, {
       type: 'initial_position', date: '2026-01-01', quantity: 10, unitPrice: 10
     })
-    await ledger.createInvestmentTransaction(investment.id, {
+    await ledger.createInvestmentTransaction(testActor, investment.id, {
       type: 'buy', date: '2026-02-01', quantity: 10, unitPrice: 20, fees: 5
     })
 
-    let portfolio = await getPortfolio()
+    let portfolio = await getPortfolio(testActor)
     let position = portfolio.positions.find(item => item.id === investment.id)
     assert.equal(position.quantity, 20)
     assert.equal(position.cost, 305)
 
-    const sell = await ledger.createInvestmentTransaction(investment.id, {
+    const sell = await ledger.createInvestmentTransaction(testActor, investment.id, {
       type: 'sell', date: '2026-03-01', quantity: 5, unitPrice: 30, fees: 2
     })
 
-    portfolio = await getPortfolio()
+    portfolio = await getPortfolio(testActor)
     position = portfolio.positions.find(item => item.id === investment.id)
     assert.equal(position.quantity, 15)
     assert.equal(position.cost, 228.75)
     assert.equal(position.realized, 71.75)
 
     await assert.rejects(
-      ledger.createInvestmentTransaction(investment.id, {
+      ledger.createInvestmentTransaction(testActor, investment.id, {
         type: 'sell', date: '2026-03-02', quantity: 100, unitPrice: 30
       }),
       error => error.code === 'INVESTMENT_POSITION_ERROR'
     )
 
     // Editar a venda recalcula automaticamente (posição derivada).
-    await ledger.updateInvestmentTransaction(sell.id, {
+    await ledger.updateInvestmentTransaction(testActor, investment.id, sell.id, {
       type: 'sell', date: '2026-03-01', quantity: 2, unitPrice: 30, fees: 2
     })
-    portfolio = await getPortfolio()
+    portfolio = await getPortfolio(testActor)
     position = portfolio.positions.find(item => item.id === investment.id)
     assert.equal(position.quantity, 18)
 
     // Excluir a venda devolve a posição ao estado anterior.
-    await ledger.deleteInvestmentTransaction(sell.id)
-    portfolio = await getPortfolio()
+    await ledger.deleteInvestmentTransaction(testActor, investment.id, sell.id)
+    portfolio = await getPortfolio(testActor)
     position = portfolio.positions.find(item => item.id === investment.id)
     assert.equal(position.quantity, 20)
     assert.equal(position.realized, 0)
@@ -268,7 +273,7 @@ test('integração: compra, venda parcial, venda acima da posição e recálculo
 })
 
 test('integração: proventos previstos não contam como recebidos e duplicados são rejeitados', async () => {
-  const investment = await investmentService.createInvestment({
+  const investment = await investmentService.createInvestment(testActor, {
     name: unique('Provento'),
     type: 'Renda Variável',
     ticker: 'TEST4',
@@ -277,35 +282,35 @@ test('integração: proventos previstos não contam como recebidos e duplicados 
   })
 
   try {
-    await ledger.createInvestmentTransaction(investment.id, {
+    await ledger.createInvestmentTransaction(testActor, investment.id, {
       type: 'initial_position', date: '2026-01-01', quantity: 10, unitPrice: 10
     })
-    const pending = await ledger.createIncome(investment.id, {
+    const pending = await ledger.createIncome(testActor, investment.id, {
       type: 'dividend', paymentDate: '2026-02-10', grossAmount: 10, taxes: 1, status: 'pending'
     })
     assert.equal(pending.netAmount, 9)
 
-    let portfolio = await getPortfolio()
+    let portfolio = await getPortfolio(testActor)
     let position = portfolio.positions.find(item => item.id === investment.id)
     assert.equal(position.incomeReceived, 0)
     assert.equal(position.incomePending, 9)
 
-    await ledger.updateIncome(pending.id, {
+    await ledger.updateIncome(testActor, investment.id, pending.id, {
       type: 'dividend', paymentDate: '2026-02-10', grossAmount: 10, taxes: 1, status: 'received'
     })
 
-    portfolio = await getPortfolio()
+    portfolio = await getPortfolio(testActor)
     position = portfolio.positions.find(item => item.id === investment.id)
     assert.equal(position.incomeReceived, 9)
     assert.equal(position.incomePending, 0)
 
     const externalId = `ext-${unique('provento')}`
-    await ledger.createIncome(investment.id, {
+    await ledger.createIncome(testActor, investment.id, {
       type: 'fii_yield', paymentDate: '2026-03-10', grossAmount: 5, externalId, status: 'pending'
     })
 
     await assert.rejects(
-      ledger.createIncome(investment.id, {
+      ledger.createIncome(testActor, investment.id, {
         type: 'fii_yield', paymentDate: '2026-03-10', grossAmount: 5, externalId, status: 'pending'
       }),
       error => error.code === 'P2002'
@@ -319,7 +324,7 @@ test('integração: alocação ideal é validada e persistida', async () => {
   const existing = await prisma.investmentAllocationTarget.findMany()
 
   try {
-    const saved = await ledger.setAllocationTargets([
+    const saved = await ledger.setAllocationTargets(testActor, [
       { assetClass: 'Ações', targetPercent: 20 },
       { assetClass: 'FIIs', targetPercent: 40 },
       { assetClass: 'Renda fixa', targetPercent: 30 },
@@ -329,7 +334,7 @@ test('integração: alocação ideal é validada e persistida', async () => {
     assert.equal(saved.find(item => item.assetClass === 'Ações').targetPercent, 20)
 
     await assert.rejects(
-      ledger.setAllocationTargets([
+      ledger.setAllocationTargets(testActor, [
         { assetClass: 'Ações', targetPercent: 80 },
         { assetClass: 'FIIs', targetPercent: 40 }
       ]),
@@ -354,7 +359,7 @@ test('integração: alocação ideal é validada e persistida', async () => {
 
 test('mercado: cache evita chamada repetida e falha preserva a última cotação', async () => {
   process.env.BRAPI_TOKEN = 'test-token'
-  const investment = await investmentService.createInvestment({
+  const investment = await investmentService.createInvestment(testActor, {
     name: unique('Cotação'),
     type: 'Renda Variável',
     ticker: 'PETR4',
@@ -381,15 +386,15 @@ test('mercado: cache evita chamada repetida e falha preserva a última cotação
     assert.equal(second.cached, true)
     assert.equal(calls, 1)
 
-    await refreshQuotes({ force: true })
-    const stored = await prisma.investment.findUnique({ where: { id: investment.id } })
+    await refreshQuotesForActor(actor, { force: true })
+    const stored = await prisma.investment.findFirst({ where: { id: investment.id, userId: actor.userId } })
     assert.equal(Number(stored.marketPrice), 38.5)
-    assert.ok((await listPriceHistory(investment.id)).length >= 1)
+    assert.ok((await listPriceHistory(actor, investment.id)).length >= 1)
 
     // Provedor indisponível: mantém a última cotação válida e reporta falha.
     globalThis.fetch = async () => new Response('erro', { status: 500 })
-    const result = await refreshQuotes({ force: true })
-    const preserved = await prisma.investment.findUnique({ where: { id: investment.id } })
+    const result = await refreshQuotesForActor(actor, { force: true })
+    const preserved = await prisma.investment.findFirst({ where: { id: investment.id, userId: actor.userId } })
     assert.equal(Number(preserved.marketPrice), 38.5)
     assert.ok(result.failed.some(item => item.investmentId === investment.id))
   } finally {
@@ -398,7 +403,7 @@ test('mercado: cache evita chamada repetida e falha preserva a última cotação
 })
 
 test('ativo de renda fixa persiste os metadados do produto', async () => {
-  const investment = await investmentService.createInvestment({
+  const investment = await investmentService.createInvestment(testActor, {
     name: unique('CDB'),
     type: 'Renda Fixa',
     institution: 'Banco Teste',
@@ -426,7 +431,7 @@ test('ativo de renda fixa persiste os metadados do produto', async () => {
 })
 
 test('backup: operação e provento são restaurados com relacionamentos', async () => {
-  const investment = await investmentService.createInvestment({
+  const investment = await investmentService.createInvestment(testActor, {
     name: unique('Restore'),
     type: 'Renda Variável',
     ticker: 'REST3',
@@ -435,14 +440,14 @@ test('backup: operação e provento são restaurados com relacionamentos', async
   })
 
   try {
-    const operation = await ledger.createInvestmentTransaction(investment.id, {
+    const operation = await ledger.createInvestmentTransaction(testActor, investment.id, {
       type: 'buy', date: '2026-02-01', quantity: 5, unitPrice: 20, fees: 1
     })
-    const income = await ledger.createIncome(investment.id, {
+    const income = await ledger.createIncome(testActor, investment.id, {
       type: 'dividend', paymentDate: '2026-03-10', grossAmount: 4, taxes: 0, status: 'received'
     })
 
-    const snapshot = await exportSnapshot()
+    const snapshot = await exportSnapshot(testActor)
 
     await assert.rejects(
       prisma.$transaction(async tx => {
@@ -452,7 +457,7 @@ test('backup: operação e provento são restaurados com relacionamentos', async
             confirmation: 'SUBSTITUIR',
             data: JSON.parse(JSON.stringify(snapshot))
           }),
-          { client: tx }
+          { actor: testActor, client: tx }
         )
 
         const restoredOperation = await tx.investmentTransaction.findUnique({ where: { id: operation.id } })
@@ -473,14 +478,14 @@ test('backup: operação e provento são restaurados com relacionamentos', async
 })
 
 test('investimentos do mês: compras e aportes entram; vendas, resgates, proventos e posição inicial não', async () => {
-  const variable = await investmentService.createInvestment({
+  const variable = await investmentService.createInvestment(testActor, {
     name: unique('Mensal Variável'),
     type: 'Renda Variável',
     ticker: 'MEN3',
     amount: 0,
     date: '2026-01-01'
   })
-  const fixed = await investmentService.createInvestment({
+  const fixed = await investmentService.createInvestment(testActor, {
     name: unique('Mensal Fixa'),
     type: 'Renda Fixa',
     amount: 0,
@@ -490,10 +495,11 @@ test('investimentos do mês: compras e aportes entram; vendas, resgates, provent
   let genericLinked
 
   try {
-    const before = await getMonthlyInvestmentTotals()
+    const before = await getMonthlyInvestmentTotals(testActor)
 
     genericUnlinked = await prisma.transaction.create({
       data: {
+        userId: testActor.userId,
         description: 'Investimento avulso',
         amount: 200,
         type: 'investment',
@@ -502,6 +508,7 @@ test('investimentos do mês: compras e aportes entram; vendas, resgates, provent
     })
     genericLinked = await prisma.transaction.create({
       data: {
+        userId: testActor.userId,
         description: 'Aporte legado',
         amount: 300,
         type: 'investment',
@@ -509,25 +516,25 @@ test('investimentos do mês: compras e aportes entram; vendas, resgates, provent
       }
     })
 
-    await ledger.createInvestmentTransaction(variable.id, {
+    await ledger.createInvestmentTransaction(testActor, variable.id, {
       type: 'buy', date: '2026-12-01', quantity: 10, unitPrice: 10, fees: 5
     })
-    await ledger.createInvestmentTransaction(variable.id, {
+    await ledger.createInvestmentTransaction(testActor, variable.id, {
       type: 'sell', date: '2026-12-02', quantity: 2, unitPrice: 15
     })
-    await ledger.createInvestmentTransaction(variable.id, {
+    await ledger.createInvestmentTransaction(testActor, variable.id, {
       type: 'initial_position', date: '2026-12-03', quantity: 5, unitPrice: 10
     })
-    await ledger.createInvestmentTransaction(fixed.id, {
+    await ledger.createInvestmentTransaction(testActor, fixed.id, {
       type: 'contribution', date: '2026-12-04', amount: 500
     })
-    await ledger.createInvestmentTransaction(fixed.id, {
+    await ledger.createInvestmentTransaction(testActor, fixed.id, {
       type: 'redemption', date: '2026-12-05', amount: 100
     })
-    await ledger.createIncome(fixed.id, {
+    await ledger.createIncome(testActor, fixed.id, {
       type: 'jcp', paymentDate: '2026-12-06', grossAmount: 50, status: 'received'
     })
-    await ledger.createInvestmentTransaction(fixed.id, {
+    await ledger.createInvestmentTransaction(testActor, fixed.id, {
       type: 'buy', date: '2027-01-10', quantity: 1, unitPrice: 20
     })
     // Aporte já espelhado em movimentação genérica: conta uma única vez.
@@ -542,7 +549,7 @@ test('investimentos do mês: compras e aportes entram; vendas, resgates, provent
       }
     })
 
-    const after = await getMonthlyInvestmentTotals()
+    const after = await getMonthlyInvestmentTotals(testActor)
 
     // 105 (compra com taxa) + 500 (aporte) + 300 (aporte espelhado) + 200 (avulsa) = 1105
     assert.equal(after['2026-12'] - (before['2026-12'] ?? 0), 1105)
@@ -550,6 +557,7 @@ test('investimentos do mês: compras e aportes entram; vendas, resgates, provent
   } finally {
     await prisma.transaction.deleteMany({
       where: {
+        userId: testActor.userId,
         id: {
           in: [genericUnlinked?.id, genericLinked?.id].filter(Boolean)
         }
@@ -561,7 +569,7 @@ test('investimentos do mês: compras e aportes entram; vendas, resgates, provent
 })
 
 test('visão simplificada: líquido investido, patrimônio, resultado nominal e mês', async () => {
-  const investment = await investmentService.createInvestment({
+  const investment = await investmentService.createInvestment(testActor, {
     name: unique('Overview'),
     type: 'Renda Variável',
     ticker: 'OVW3',
@@ -570,15 +578,15 @@ test('visão simplificada: líquido investido, patrimônio, resultado nominal e 
   })
 
   try {
-    const before = await getInvestmentOverview()
+    const before = await getInvestmentOverview(testActor)
 
-    await ledger.createInvestmentTransaction(investment.id, {
+    await ledger.createInvestmentTransaction(testActor, investment.id, {
       type: 'initial_position', date: '2026-11-01', quantity: 10, unitPrice: 10
     })
-    await ledger.createInvestmentTransaction(investment.id, {
+    await ledger.createInvestmentTransaction(testActor, investment.id, {
       type: 'buy', date: '2026-12-01', quantity: 5, unitPrice: 20
     })
-    await ledger.createInvestmentTransaction(investment.id, {
+    await ledger.createInvestmentTransaction(testActor, investment.id, {
       type: 'sell', date: '2026-12-02', quantity: 2, unitPrice: 15
     })
     await prisma.investment.update({
@@ -586,7 +594,7 @@ test('visão simplificada: líquido investido, patrimônio, resultado nominal e 
       data: { marketPrice: 18 }
     })
 
-    const overview = await getInvestmentOverview()
+    const overview = await getInvestmentOverview(testActor)
     const position = overview.positions.find(item => item.id === investment.id)
 
     // 100 (inicial) + 100 (aporte) - 30 (retirada) = 170
@@ -626,7 +634,7 @@ test('atualização automática: inicia só com token, sem duplicar rotina', () 
 })
 
 test('backup: novas entidades de investimento aparecem no snapshot', async () => {
-  const investment = await investmentService.createInvestment({
+  const investment = await investmentService.createInvestment(testActor, {
     name: unique('Backup'),
     type: 'Renda Fixa',
     amount: 0,
@@ -634,10 +642,10 @@ test('backup: novas entidades de investimento aparecem no snapshot', async () =>
   })
 
   try {
-    const operation = await ledger.createInvestmentTransaction(investment.id, {
+    const operation = await ledger.createInvestmentTransaction(testActor, investment.id, {
       type: 'contribution', date: '2026-01-02', amount: 100
     })
-    const income = await ledger.createIncome(investment.id, {
+    const income = await ledger.createIncome(testActor, investment.id, {
       type: 'jcp', paymentDate: '2026-02-10', grossAmount: 10, status: 'received'
     })
     await prisma.investmentPriceHistory.create({
@@ -659,11 +667,12 @@ test('backup: novas entidades de investimento aparecem no snapshot', async () =>
     })
 
     try {
-      const snapshot = await exportSnapshot()
+      const snapshot = await exportSnapshot(testActor)
       assert.ok(snapshot.investmentTransactions.some(item => item.id === operation.id))
       assert.ok(snapshot.investmentIncomes.some(item => item.id === income.id))
       assert.ok(snapshot.investmentPriceHistory.some(item => item.investmentId === investment.id))
-      assert.ok(snapshot.investmentBenchmarkHistory.some(item => item.id === benchmark.id))
+      // Benchmark é referência global compartilhada: fica fora do backup pessoal.
+      assert.equal(snapshot.investmentBenchmarkHistory.length, 0)
       assert.ok(Array.isArray(snapshot.investmentAllocationTargets))
     } finally {
       await prisma.investmentBenchmarkHistory.delete({ where: { id: benchmark.id } })

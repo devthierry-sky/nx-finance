@@ -1,3 +1,5 @@
+﻿
+
 import { useState, useMemo } from 'react'
 import { Wallet } from 'lucide-react'
 import { dataService } from '../../services/dataService'
@@ -15,12 +17,21 @@ import {
   ErrorState
 } from '../../components/common'
 import { useAsyncData } from '../../hooks/useAsyncData'
-import { useMonth } from '../../context/MonthContext'
+import { useMonth } from '../../context/monthState'
 import '../../App.css'
 
 const EMPTY_DATA = { budgets: [], categories: [], transactions: [] }
 
+function buildMonthOptions(count = 24) {
+  return Array.from({ length: count }, (_, i) => {
+    const date = new Date()
+    date.setMonth(date.getMonth() - i)
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+  })
+}
+
 function Budgets({ onNavigate }) {
+  const [monthOptions] = useState(() => buildMonthOptions(24))
   const { confirm, notify } = useFeedback()
   const { month: monthYear, setMonth: setMonthYear } = useMonth()
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
@@ -156,16 +167,11 @@ function Budgets({ onNavigate }) {
               className="form-select"
               style={{ width: 'auto', minWidth: '200px' }}
             >
-              {Array.from({ length: 24 }, (_, i) => {
-                const date = new Date()
-                date.setMonth(date.getMonth() - i)
-                const value = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
-                return (
-                  <option key={value} value={value}>
-                    {formatMonthYear(value)}
-                  </option>
-                )
-              })}
+              {monthOptions.map((value) => (
+                <option key={value} value={value}>
+                  {formatMonthYear(value)}
+                </option>
+              ))}
             </select>
           </div>
           <Button variant="primary" onClick={() => handleOpenModal()}>

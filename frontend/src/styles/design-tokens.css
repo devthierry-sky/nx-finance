@@ -4,27 +4,31 @@
 
 :root {
   /* ---- Color Primitives ---- */
-  --color-bg-primary: #0d1117;
-  --color-bg-secondary: #010409;
-  --color-bg-tertiary: #161b22;
-  --color-bg-hover: #1c2128;
-  --color-bg-active: #21262d;
+  --color-bg-primary: #000000;
+  --color-bg-secondary: #050507;
+  --color-bg-tertiary: #0b0c10;
+  --color-bg-hover: #12141a;
+  --color-bg-active: #171a22;
 
-  --color-border-primary: #30363d;
-  --color-border-secondary: #21262d;
-  --color-border-focus: #1f6feb;
+  --color-border-primary: rgba(255, 255, 255, 0.10);
+  --color-border-secondary: rgba(255, 255, 255, 0.06);
+  --color-border-focus: #7cc4ff;
   --color-border-error: #f85149;
   --color-border-success: #3fb950;
   --color-border-warning: #d29922;
 
-  --color-text-primary: #e6edf3;
-  --color-text-secondary: #8b949e;
-  --color-text-tertiary: #6e7681;
-  --color-text-inverse: #0d1117;
+  --color-text-primary: #f3f4f6;
+  --color-text-secondary: #b9bdc7;
+  --color-text-tertiary: #8b8f98;
+  --color-text-on-brand: #ffffff;
+  --color-text-link: var(--color-info);
+  --color-text-link-hover: var(--color-info-hover);
+  --color-text-inverse: #000000;
   --color-text-disabled: #484f58;
 
   --color-brand-primary: #1f6feb;
   --color-brand-primary-hover: #388bfd;
+  --color-brand-primary-solid-hover: #1a61d6;
   --color-brand-primary-active: #0960d6;
   --color-brand-primary-subtle: rgba(31, 111, 235, 0.12);
   --color-brand-primary-border: rgba(31, 111, 235, 0.3);
@@ -44,10 +48,10 @@
   --color-warning-subtle: rgba(210, 153, 34, 0.12);
   --color-warning-border: rgba(210, 153, 34, 0.3);
 
-  --color-info: #58a6ff;
-  --color-info-hover: #79c0ff;
-  --color-info-subtle: rgba(88, 166, 255, 0.12);
-  --color-info-border: rgba(88, 166, 255, 0.3);
+  --color-info: #7cc4ff;
+  --color-info-hover: #a1d5ff;
+  --color-info-subtle: rgba(124, 196, 255, 0.12);
+  --color-info-border: rgba(124, 196, 255, 0.3);
 
   /* ---- Semantic Colors ---- */
   --color-income: var(--color-success);
@@ -127,6 +131,21 @@
   --header-height: 64px;
   --content-max-width: 1400px;
 
+  /* ---- NX FINANCE Brand & Surfaces ---- */
+  --color-surface-elevated: #0b0c10;
+  --color-surface-overlay: rgba(0, 0, 0, 0.80);
+  --color-nx-accent-cyan: #7cc4ff;
+  --color-nx-accent-blue: #1f6feb;
+
+  /* ---- Session States ---- */
+  --color-session-online: var(--color-success);
+  --color-session-expiring: var(--color-warning);
+  --color-session-offline: var(--color-text-tertiary);
+  --color-session-error: var(--color-danger);
+
+  /* ---- Accessibility / Touch Targets ---- */
+  --touch-target-min: 44px;
+
   /* ---- Breakpoints ---- */
   --bp-sm: 640px;
   --bp-md: 768px;
@@ -137,8 +156,19 @@
 
 /* ---- Focus Ring ---- */
 :focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--color-brand-primary-subtle);
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--color-brand-primary-subtle);
+}
+
+/* ---- Reduced Motion ---- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* ---- Selection ---- */

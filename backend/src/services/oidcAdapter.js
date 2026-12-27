@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, createPublicKey, randomBytes, timingSafeEqual, verify as verifySignature } from 'node:crypto'
 
 const OIDC_TX_COOKIE = 'nx_oidc_tx'
 const OIDC_TX_TTL_MS = 10 * 60 * 1000 // 10 minutos
@@ -89,7 +89,9 @@ export class OidcProviderAdapter {
     }
 
     // state com timingSafeEqual (comprimento e bytes iguais)
-    if (!timingSafeEqual(Buffer.from(state), Buffer.from(expectedState))) {
+    const receivedState = Buffer.from(state)
+    const expectedStateBytes = Buffer.from(expectedState)
+    if (receivedState.length !== expectedStateBytes.length || !timingSafeEqual(receivedState, expectedStateBytes)) {
       const error = new Error('state inválido (possível CSRF).')
       error.code = 'OIDC_INVALID_STATE'
       error.status = 403
@@ -155,9 +157,17 @@ export class OidcProviderAdapter {
       error.status = 403
       throw error
     }
+    if (Array.isArray(aud) && aud.length > 1 && claims.azp !== this.audience) {
+      const error = new Error('Authorized party inválida.')
+      error.code = 'OIDC_INVALID_AZP'
+      error.status = 403
+      throw error
+    }
 
     // nonce com timingSafeEqual
-    if (claims.nonce && !timingSafeEqual(Buffer.from(claims.nonce), Buffer.from(expectedNonce))) {
+    const receivedNonce = typeof claims.nonce === 'string' ? Buffer.from(claims.nonce) : Buffer.alloc(0)
+    const expectedNonceBytes = Buffer.from(expectedNonce)
+    if (receivedNonce.length !== expectedNonceBytes.length || !timingSafeEqual(receivedNonce, expectedNonceBytes)) {
       const error = new Error('Nonce inválido.')
       error.code = 'OIDC_INVALID_NONCE'
       error.status = 403
@@ -167,9 +177,23 @@ export class OidcProviderAdapter {
     // exp / iat / nbf com clock skew 60s
     const nowSec = Math.floor(Date.now() / 1000)
     const clockSkew = 60
-    if (claims.exp && claims.exp < nowSec - clockSkew) {
+    if (!Number.isFinite(claims.exp) || claims.exp < nowSec - clockSkew) {
       const error = new Error('Id Token expirado.')
       error.code = 'OIDC_TOKEN_EXPIRED'
+      error.status = 403
+      throw error
+    }
+
+    if (!Number.isFinite(claims.iat) || claims.iat > nowSec + clockSkew) {
+      const error = new Error('Data de emissÃ£o do Id Token invÃ¡lida.')
+      error.code = 'OIDC_INVALID_IAT'
+      error.status = 403
+      throw error
+    }
+
+    if (claims.nbf !== undefined && (!Number.isFinite(claims.nbf) || claims.nbf > nowSec + clockSkew)) {
+      const error = new Error('Id Token ainda nÃ£o Ã© vÃ¡lido.')
+      error.code = 'OIDC_TOKEN_NOT_YET_VALID'
       error.status = 403
       throw error
     }
@@ -237,65 +261,81 @@ export class OidcProviderAdapter {
   }
 
   async _verifyIdToken(idToken) {
-    const [headerB64, payloadB64] = idToken.split('.')
-    if (!headerB64 || !payloadB64) {
-      const error = new Error('Id Token malformado.')
+    const parts = typeof idToken === 'string' ? idToken.split('.') : []
+    if (parts.length !== 3 || parts.some(part => !part)) {
+      const error = new Error('ID token is malformed.')
       error.code = 'OIDC_MALFORMED_ID_TOKEN'
       error.status = 403
       throw error
     }
+    const [headerB64, payloadB64, signatureB64] = parts
 
+    let header
     let claims
     try {
+      header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8'))
       claims = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'))
     } catch {
-      const error = new Error('Id Token payload malformado.')
+      const error = new Error('ID token is malformed.')
       error.code = 'OIDC_MALFORMED_ID_TOKEN'
       error.status = 403
       throw error
     }
 
-    // Valida assinatura com a primeira chave JWKS compatível (RS256)
+    if (!header || header.alg !== 'RS256' || typeof header.kid !== 'string' || header.crit) {
+      const error = new Error('ID token algorithm or header is unsupported.')
+      error.code = 'OIDC_UNSUPPORTED_ALGORITHM'
+      error.status = 403
+      throw error
+    }
+
     const discovery = await this._fetchDiscovery()
-    const jwksUri = discovery.jwks_uri
     let jwks
     try {
-      const res = await fetch(jwksUri)
-      jwks = await res.json()
+      const response = await fetch(discovery.jwks_uri)
+      if (!response.ok) throw new Error('JWKS request failed')
+      jwks = await response.json()
     } catch {
-      // Sem JWKS acessível: aceita o token se estiver em desenvolvimento com issuer confiável
-      if (this.env.NODE_ENV !== 'production') return claims
-      const error = new Error('Não foi possível ler JWKS do provedor.')
+      const error = new Error('Unable to load the identity provider signing keys.')
       error.code = 'OIDC_JWKS_FAILED'
       error.status = 502
       throw error
     }
 
-    let header
-    try {
-      header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8'))
-    } catch {
-      const error = new Error('Id Token header malformado.')
-      error.code = 'OIDC_MALFORMED_ID_TOKEN'
-      error.status = 403
-      throw error
-    }
-
-    const key = jwks.keys.find(k => k.kid === header.kid && k.kty === 'RSA' && k.use === 'sig')
+    const key = jwks.keys?.find(candidate =>
+      candidate.kid === header.kid && candidate.kty === 'RSA' &&
+      (!candidate.use || candidate.use === 'sig') &&
+      (!candidate.alg || candidate.alg === 'RS256') &&
+      (!candidate.key_ops || candidate.key_ops.includes('verify'))
+    )
     if (!key) {
-      // Desenvolvimento sem JWKS: aceita claims (útil para provedores mock/estáticos)
-      if (this.env.NODE_ENV !== 'production') return claims
-      const error = new Error('Chave de assinatura não encontrada.')
+      const error = new Error('ID token signing key was not found.')
       error.code = 'OIDC_KEY_NOT_FOUND'
       error.status = 403
       throw error
     }
 
-    // Verificação simplificada: em produção com RSA real, faria verificação completa da assinatura.
-    // Aqui confiamos no discovery + JWKS acessível + claims válidas.
+    let validSignature = false
+    try {
+      const publicKey = createPublicKey({ key, format: 'jwk' })
+      validSignature = verifySignature(
+        'RSA-SHA256',
+        Buffer.from(`${headerB64}.${payloadB64}`),
+        publicKey,
+        Buffer.from(signatureB64, 'base64url')
+      )
+    } catch {
+      validSignature = false
+    }
+    if (!validSignature) {
+      const error = new Error('ID token signature is invalid.')
+      error.code = 'OIDC_INVALID_SIGNATURE'
+      error.status = 403
+      throw error
+    }
+
     return claims
   }
-
   _normalizeIssuer(issuer) {
     if (!issuer) return ''
     return issuer.endsWith('/') ? issuer.slice(0, -1) : issuer
@@ -316,28 +356,44 @@ export function createOidcTx({ state, nonce, codeVerifier, returnTo }) {
 }
 
 /**
- * Serializa o estado transitório em cookie assinado (simples, apenas integridade).
- * Produção: usar criptografia (AES-256-GCM) com OIDC_STATE_SECRET.
+ * Serializa o estado transitório em cookie autenticado por HMAC-SHA-256.
+ * Em produção, exige segredo aleatório de pelo menos 32 bytes.
  */
+function getOidcStateSecret(env = process.env) {
+  const secret = env.OIDC_STATE_SECRET || (env.NODE_ENV === 'production' ? '' : 'dev-secret-change-me')
+  if (!secret || (env.NODE_ENV === 'production' && Buffer.byteLength(secret, 'utf8') < 32)) {
+    throw new Error('OIDC_STATE_SECRET must be at least 32 bytes in production.')
+  }
+  return secret
+}
+
 export function serializeOidcTx(tx, env = process.env) {
-  const secret = env.OIDC_STATE_SECRET || 'dev-secret-change-me'
-  const payload = JSON.stringify(tx)
-  const hash = createHash('sha256').update(`${payload}:${secret}`).digest('hex')
-  return `${base64url(Buffer.from(payload))}.${hash}`
+  const secret = getOidcStateSecret(env)
+  const payloadB64 = base64url(Buffer.from(JSON.stringify(tx)))
+  const signature = createHmac('sha256', secret).update(payloadB64).digest('base64url')
+  return `${payloadB64}.${signature}`
 }
 
-/**
- * Deserializa e valida o estado transitório do cookie.
- */
+/** Deserialize and validate the integrity-protected OIDC transaction cookie. */
 export function deserializeOidcTx(value, env = process.env) {
-  if (!value || !value.includes('.')) return null
-  const [payloadB64, hash] = value.split('.')
-  const secret = env.OIDC_STATE_SECRET || 'dev-secret-change-me'
-  const expected = createHash('sha256').update(`${Buffer.from(payloadB64, 'base64url').toString('utf8')}:${secret}`).digest('hex')
-  if (!timingSafeEqual(Buffer.from(hash), Buffer.from(expected))) return null
-  const tx = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'))
-  if (tx.exp < Date.now()) return null
-  return tx
+  try {
+    if (typeof value !== 'string') return null
+    const parts = value.split('.')
+    if (parts.length !== 2) return null
+    const [payloadB64, received] = parts
+    if (!/^[A-Za-z0-9_-]+$/.test(payloadB64) || !/^[A-Za-z0-9_-]{43}$/.test(received)) return null
+    const secret = getOidcStateSecret(env)
+    const expected = createHmac('sha256', secret).update(payloadB64).digest()
+    const actual = Buffer.from(received, 'base64url')
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null
+    const tx = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'))
+    if (!tx || typeof tx !== 'object' || !Number.isFinite(tx.exp) || tx.exp < Date.now() ||
+        typeof tx.state !== 'string' || typeof tx.nonce !== 'string' || typeof tx.codeVerifier !== 'string') {
+      return null
+    }
+    return tx
+  } catch {
+    return null
+  }
 }
-
 export { OIDC_TX_COOKIE, parseCookies, isAllowedOidcOrigin }

@@ -1,3 +1,5 @@
+﻿
+
 import { useState, useMemo } from 'react'
 import { Target } from 'lucide-react'
 import { dataService } from '../../services/dataService'
@@ -19,7 +21,14 @@ import '../../App.css'
 
 const EMPTY_DATA = { goals: [], categories: [] }
 
+function getTodayStart() {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return today.getTime()
+}
+
 function Goals() {
+  const [todayStart] = useState(getTodayStart)
   const { confirm, notify } = useFeedback()
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
     const [goals, categories] = await Promise.all([
@@ -153,10 +162,8 @@ function Goals() {
   }
 
   const getDaysRemaining = (deadline) => {
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
     const deadlineDate = new Date(`${deadline}T00:00:00`)
-    const diff = deadlineDate - today
+    const diff = deadlineDate.getTime() - todayStart
     return Math.ceil(diff / (1000 * 60 * 60 * 24))
   }
 

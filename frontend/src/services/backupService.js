@@ -20,7 +20,6 @@ const MONTH_YEAR_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/
 // Rotas administrativas exigem header customizado (força preflight no navegador)
 // e têm timeout maior por causa de backups grandes.
 const MAINTENANCE_OPTIONS = {
-  headers: { 'X-Monevo-Admin': 'true' },
   timeoutMs: 120000
 }
 const TRANSACTION_TYPES = ['income', 'expense', 'investment']

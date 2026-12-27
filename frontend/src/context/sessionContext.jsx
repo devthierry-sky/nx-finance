@@ -1,13 +1,6 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { apiClient, UNAUTHORIZED_EVENT } from '../services/api/apiClient.js'
-
-const SessionContext = createContext(null)
-
-export function useSession() {
-  const context = useContext(SessionContext)
-  if (!context) throw new Error('useSession deve ser usado dentro de SessionProvider')
-  return context
-}
+import { SessionContext } from './sessionState.js'
 
 export function SessionProvider({ children, onLogin, onLogout }) {
   const [session, setSession] = useState(null) // null = carregando, { authenticated, user } ou false
@@ -19,8 +12,10 @@ export function SessionProvider({ children, onLogin, onLogout }) {
     async function loadSession() {
       try {
         const data = await apiClient.get('/auth/session')
-        if (mounted) setSession(data)
-      } catch (error) {
+        if (mounted) {
+          setSession(typeof data === 'object' && data !== null ? data : { authenticated: false, user: null })
+        }
+      } catch {
         if (mounted) setSession({ authenticated: false, user: null })
       } finally {
         if (mounted) setLoading(false)
@@ -29,7 +24,7 @@ export function SessionProvider({ children, onLogin, onLogout }) {
 
     loadSession()
 
-    const handleUnauthorized = (event) => {
+    const handleUnauthorized = () => {
       if (!mounted) return
       setSession({ authenticated: false, user: null })
       if (onLogout) onLogout()
@@ -43,8 +38,15 @@ export function SessionProvider({ children, onLogin, onLogout }) {
   }, [onLogin, onLogout])
 
   const login = async () => {
-    // Redireciona para o provedor OIDC via backend
-    window.location.href = `${(import.meta.env?.VITE_API_URL || 'http://localhost:3001/api').replace(/\/+$/, '')}/auth/login`
+    // Redireciona para o provedor OIDC via backend, preservando o destino
+    // pretendido (padrão: painel do app).
+    const requested = new URLSearchParams(window.location.search).get('returnTo')
+    const returnTo =
+      requested && !requested.startsWith('/onboarding') && requested.startsWith('/') && !requested.startsWith('//') && !requested.includes('\\')
+        ? requested
+        : '/app'
+    const base = (import.meta.env?.VITE_API_URL || 'http://localhost:3001/api').replace(/\/+$/, '')
+    window.location.href = `${base}/auth/login?returnTo=${encodeURIComponent(returnTo)}`
   }
 
   const logout = async () => {
@@ -73,4 +75,3 @@ export function SessionProvider({ children, onLogin, onLogout }) {
   )
 }
 
-export default SessionContext

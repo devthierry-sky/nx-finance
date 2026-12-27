@@ -5,24 +5,26 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  * canceladas quando as dependências mudam ou o componente desmonta.
  */
 export function useAsyncData(loader, deps = [], options = {}) {
+  // Aceita um único valor de dependência sem tentar espalhá-lo como iterável.
+  // Isso evita `number is not iterable` caso um chamador passe, por exemplo, um ID.
+  const normalizedDeps = Array.isArray(deps) ? deps : [deps]
   const loaderRef = useRef(loader)
-  loaderRef.current = loader
-
-  const resetOnLoadRef = useRef(options.resetOnLoad)
-  resetOnLoadRef.current = options.resetOnLoad
-
+  const resetOnLoad = options.resetOnLoad
   const [state, setState] = useState({ data: null, loading: true, error: null })
   const [version, setVersion] = useState(0)
 
+  const reload = useCallback(() => setVersion(value => value + 1), [])
+
   useEffect(() => {
+    loaderRef.current = loader
     const controller = new AbortController()
     let active = true
 
-    setState(prev => ({
-      data: resetOnLoadRef.current ? null : prev.data,
-      loading: true,
-      error: null
-    }))
+    if (resetOnLoad) {
+      Promise.resolve().then(() => {
+        if (active) setState(prev => ({ ...prev, data: null, error: null }))
+      })
+    }
 
     Promise.resolve()
       .then(() => loaderRef.current({ signal: controller.signal }))
@@ -39,9 +41,7 @@ export function useAsyncData(loader, deps = [], options = {}) {
       controller.abort()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, version])
-
-  const reload = useCallback(() => setVersion(value => value + 1), [])
+  }, [...normalizedDeps, version, resetOnLoad])
 
   return {
     ...state,

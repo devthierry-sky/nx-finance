@@ -1,7 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
-  <rect width="32" height="32" rx="6" fill="#1f6feb"/>
-  <path d="M8 10h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V12a2 2 0 0 1 2-2z" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-  <path d="M10 14h12" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
-  <path d="M10 18h8" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
-  <circle cx="22" cy="18" r="2" fill="white"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 64 64" fill="none">
+  <title>NX FINANCE</title>
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3b8bff"/>
+      <stop offset="0.55" stop-color="#1f6feb"/>
+      <stop offset="1" stop-color="#1450c8"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#g)"/>
+  <g transform="translate(32 32) skewX(-7) scale(1.15) translate(-32 -32)" fill="#ffffff">
+    <path d="M14 44V20h6l5 11V20h6v24h-6l-5-11v11z"/>
+    <path d="M34 20h5.5l3 7 3-7H51l-4.5 12L51 44h-5.5l-3-7-3 7H34l5-12z"/>
+  </g>
 </svg>

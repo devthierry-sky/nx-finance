@@ -9,11 +9,13 @@ import {
 } from '../src/services/maintenanceService.js'
 import * as categoryService from '../src/services/categoryService.js'
 import * as recurringBillService from '../src/services/recurringBillService.js'
-import { cleanupCategory, cleanupRecurringBill, unique } from './helpers.js'
+import { cleanupCategory, cleanupRecurringBill, unique, testActor, prepareIntegrationTest } from './helpers.js'
 
 after(async () => {
   await prisma.$disconnect()
 })
+
+await prepareIntegrationTest()
 
 class Rollback extends Error {}
 
@@ -44,11 +46,12 @@ function normalizeSnapshot(snapshot) {
 
 async function createSentinel() {
   const category = await prisma.category.create({
-    data: { name: unique('Sentinela'), type: 'expense' }
+    data: { userId: testActor.userId, name: unique('Sentinela'), type: 'expense' }
   })
   const transaction = await prisma.transaction.create({
     data: {
       description: 'Sentinela',
+      userId: testActor.userId,
       amount: 10,
       type: 'expense',
       date: new Date('2026-12-01T00:00:00.000Z'),
@@ -59,8 +62,8 @@ async function createSentinel() {
 }
 
 async function removeSentinel(sentinel) {
-  await prisma.transaction.deleteMany({ where: { id: sentinel.transaction.id } })
-  await prisma.category.deleteMany({ where: { id: sentinel.category.id } })
+  await prisma.transaction.deleteMany({ where: { id: sentinel.transaction.id, userId: testActor.userId } })
+  await prisma.category.deleteMany({ where: { id: sentinel.category.id, userId: testActor.userId } })
 }
 
 test('replace bem-sucedido substitui tudo, preserva IDs e vínculos (transação revertida)', async () => {
@@ -76,8 +79,7 @@ test('replace bem-sucedido substitui tudo, preserva IDs e vínculos (transação
   try {
     await assert.rejects(
       prisma.$transaction(async tx => {
-        const report = await importSnapshot(
-          validateImportPayload({
+        const report = await importSnapshot(validateImportPayload({
             mode: 'replace',
             confirmation: 'SUBSTITUIR',
             data: {
@@ -103,16 +105,14 @@ test('replace bem-sucedido substitui tudo, preserva IDs e vínculos (transação
                 currentAmount: 10, deadline: '2026-12-31', categoryId
               }]
             }
-          }),
-          { client: tx }
-        )
+          }), { actor: testActor, client: tx })
 
         assert.ok(report.cleared.categories >= 1)
-        assert.equal(await tx.category.findUnique({ where: { id: sentinel.category.id } }), null)
-        assert.equal(await tx.transaction.findUnique({ where: { id: sentinel.transaction.id } }), null)
-        assert.ok(await tx.category.findUnique({ where: { id: categoryId } }))
+        assert.equal(await tx.category.findUnique({ where: { id: sentinel.category.id, userId: testActor.userId } }), null)
+        assert.equal(await tx.transaction.findUnique({ where: { id: sentinel.transaction.id, userId: testActor.userId } }), null)
+        assert.ok(await tx.category.findUnique({ where: { id: categoryId, userId: testActor.userId } }))
 
-        const stored = await tx.transaction.findUnique({ where: { id: transactionId } })
+        const stored = await tx.transaction.findUnique({ where: { id: transactionId, userId: testActor.userId } })
         assert.equal(stored.categoryId, categoryId)
         assert.equal(stored.recurringBillId, billId)
 
@@ -122,10 +122,10 @@ test('replace bem-sucedido substitui tudo, preserva IDs e vínculos (transação
     )
 
     // Revertida: o banco real continua intacto e nada do payload permaneceu.
-    assert.ok(await prisma.category.findUnique({ where: { id: sentinel.category.id } }))
-    assert.ok(await prisma.transaction.findUnique({ where: { id: sentinel.transaction.id } }))
-    assert.equal(await prisma.category.findUnique({ where: { id: categoryId } }), null)
-    assert.equal(await prisma.transaction.findUnique({ where: { id: transactionId } }), null)
+    assert.ok(await prisma.category.findUnique({ where: { id: sentinel.category.id, userId: testActor.userId } }))
+    assert.ok(await prisma.transaction.findUnique({ where: { id: sentinel.transaction.id, userId: testActor.userId } }))
+    assert.equal(await prisma.category.findUnique({ where: { id: categoryId, userId: testActor.userId } }), null)
+    assert.equal(await prisma.transaction.findUnique({ where: { id: transactionId, userId: testActor.userId } }), null)
   } finally {
     await removeSentinel(sentinel)
   }
@@ -139,8 +139,7 @@ test('replace que falha após o clearAll restaura o estado anterior', async () =
   try {
     await assert.rejects(
       prisma.$transaction(async tx => {
-        await importSnapshot(
-          validateImportPayload({
+        await importSnapshot(validateImportPayload({
             mode: 'replace',
             confirmation: 'SUBSTITUIR',
             data: {
@@ -150,15 +149,13 @@ test('replace que falha após o clearAll restaura o estado anterior', async () =
                 { description: 'overflow', amount: 1e20, type: 'expense', date: '2026-12-02' }
               ]
             }
-          }),
-          { client: tx }
-        )
+          }), { actor: testActor, client: tx })
       }, { timeout: 60000 })
     )
 
-    assert.ok(await prisma.category.findUnique({ where: { id: sentinel.category.id } }))
-    assert.ok(await prisma.transaction.findUnique({ where: { id: sentinel.transaction.id } }))
-    assert.equal(await prisma.category.findUnique({ where: { id: categoryId } }), null)
+    assert.ok(await prisma.category.findUnique({ where: { id: sentinel.category.id, userId: testActor.userId } }))
+    assert.ok(await prisma.transaction.findUnique({ where: { id: sentinel.transaction.id, userId: testActor.userId } }))
+    assert.equal(await prisma.category.findUnique({ where: { id: categoryId, userId: testActor.userId } }), null)
   } finally {
     await removeSentinel(sentinel)
   }
@@ -170,16 +167,16 @@ test('reset apaga tudo dentro da transação e é revertido ao final', async () 
   try {
     await assert.rejects(
       prisma.$transaction(async tx => {
-        const result = await resetAllData({ client: tx })
+        const result = await resetAllData({ actor: testActor, client: tx })
         assert.ok(result.categories >= 1)
-        assert.equal(await tx.category.findUnique({ where: { id: sentinel.category.id } }), null)
-        assert.equal(await tx.transaction.findUnique({ where: { id: sentinel.transaction.id } }), null)
+        assert.equal(await tx.category.findUnique({ where: { id: sentinel.category.id, userId: testActor.userId } }), null)
+        assert.equal(await tx.transaction.findUnique({ where: { id: sentinel.transaction.id, userId: testActor.userId } }), null)
         throw new Rollback()
       }, { timeout: 60000 }),
       error => error instanceof Rollback
     )
 
-    assert.ok(await prisma.category.findUnique({ where: { id: sentinel.category.id } }))
+    assert.ok(await prisma.category.findUnique({ where: { id: sentinel.category.id, userId: testActor.userId } }))
   } finally {
     await removeSentinel(sentinel)
   }
@@ -188,7 +185,22 @@ test('reset apaga tudo dentro da transação e é revertido ao final', async () 
 test('export → replace → export é estável (round-trip)', async () => {
   await assert.rejects(
     prisma.$transaction(async tx => {
-      const raw = JSON.parse(JSON.stringify(await exportSnapshot(tx)))
+      // Semeia dados dentro da transação: o round-trip não pode depender de
+      // registros ambientes de outros testes (banco de teste pode estar vazio).
+      const category = await tx.category.create({
+        data: { userId: testActor.userId, name: unique('RoundTrip'), type: 'expense' }
+      })
+      await tx.transaction.create({
+        data: {
+          description: 'RoundTrip',
+          userId: testActor.userId,
+          amount: 10,
+          type: 'expense',
+          date: new Date('2026-12-01T00:00:00.000Z'),
+          categoryId: category.id
+        }
+      })
+      const raw = JSON.parse(JSON.stringify(await exportSnapshot(testActor, tx)))
       const before = normalizeSnapshot(raw)
 
       // O import repara metadados órfãos (data de ocorrência sem conta),
@@ -202,20 +214,17 @@ test('export → replace → export é estável (round-trip)', async () => {
           : { ...transaction, recurringOccurrenceDate: null }
       )
 
-      const report = await importSnapshot(
-        validateImportPayload({
+      const report = await importSnapshot(validateImportPayload({
           mode: 'replace',
           confirmation: 'SUBSTITUIR',
           data: raw
-        }),
-        { client: tx }
-      )
+        }), { actor: testActor, client: tx })
 
       if (orphanLinks > 0) {
         assert.ok(report.warnings.some(warning => /ocorrência incompleto/.test(warning)))
       }
 
-      const after = normalizeSnapshot(await exportSnapshot(tx))
+      const after = normalizeSnapshot(await exportSnapshot(testActor, tx))
       assert.deepEqual(after, before)
 
       throw new Rollback()
@@ -225,11 +234,11 @@ test('export → replace → export é estável (round-trip)', async () => {
 })
 
 test('merge de ocorrência já existente com outro ID não aborta a importação', async () => {
-  const category = await categoryService.createCategory({ name: unique('MergeOcc'), type: 'expense' })
+  const category = await categoryService.createCategory({ name: unique('MergeOcc'), type: 'expense' }, testActor)
   let bill
 
   try {
-    bill = await recurringBillService.createRecurringBill({
+    bill = await recurringBillService.createRecurringBill(testActor, {
       description: unique('Conta merge'),
       amount: 100,
       categoryId: category.id,
@@ -237,7 +246,7 @@ test('merge de ocorrência já existente com outro ID não aborta a importação
       frequency: 'monthly',
       startDate: '2026-01-10'
     })
-    await recurringBillService.markOccurrencePaid(bill.id, '2026-12-10')
+    await recurringBillService.markOccurrencePaid(testActor, bill.id, '2026-12-10')
 
     const report = await importSnapshot(validateImportPayload({
       data: {
@@ -259,10 +268,10 @@ test('merge de ocorrência já existente com outro ID não aborta a importação
           recurringOccurrenceDate: '2026-12-10'
         }]
       }
-    }))
+    }), { actor: testActor })
 
     assert.ok(report.warnings.some(warning => /já existe uma movimentação para esta ocorrência/.test(warning)))
-    assert.equal(await prisma.transaction.count({ where: { recurringBillId: bill.id } }), 1)
+    assert.equal(await prisma.transaction.count({ where: { userId: testActor.userId, recurringBillId: bill.id } }), 1)
   } finally {
     if (bill) await cleanupRecurringBill(bill.id)
     await cleanupCategory(category.id)
@@ -284,12 +293,12 @@ test('replace sem nenhum registro importável é cancelado e mantém os dados', 
             amount: 10
           }]
         }
-      })),
+      }), { actor: testActor }),
       error => /Nada pôde ser importado/.test(error.message)
     )
 
-    assert.ok(await prisma.category.findUnique({ where: { id: sentinel.category.id } }))
-    assert.ok(await prisma.transaction.findUnique({ where: { id: sentinel.transaction.id } }))
+    assert.ok(await prisma.category.findUnique({ where: { id: sentinel.category.id, userId: testActor.userId } }))
+    assert.ok(await prisma.transaction.findUnique({ where: { id: sentinel.transaction.id, userId: testActor.userId } }))
   } finally {
     await removeSentinel(sentinel)
   }

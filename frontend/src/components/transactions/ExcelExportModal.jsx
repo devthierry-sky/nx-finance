@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FileSpreadsheet } from 'lucide-react'
 import { Button, Modal, Select, useFeedback } from '../common'
 import { buildFinancialReportData, exportFinancialExcel } from '../../services/excelExport'
-import { maskValue, useValueVisibility } from '../../context/ValueVisibilityContext'
+import { maskValue, useValueVisibility } from '../../context/valueVisibility'
 import { formatCurrency, getMonthName } from '../../utils/formatters'
 
 const MONTH_YEAR_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/

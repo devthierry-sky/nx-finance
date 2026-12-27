@@ -1,6 +1,7 @@
 import {
   getAllPlans,
-  getUserSubscription,
+  getPlanLimits,
+  getLatestSubscription,
   hasEntitlement,
   createSubscription,
   cancelSubscription,
@@ -13,10 +14,26 @@ export async function getPlans(req, res) {
 
 export async function getMySubscription(req, res) {
   try {
-    const sub = await getUserSubscription(req.auth)
-    return res.status(200).json({ subscription: sub })
+    const sub = await getLatestSubscription(req.auth)
+    return res.status(200).json({ subscription: sub ? {
+      plan: sub.plan,
+      status: sub.status,
+      interval: sub.interval,
+      priceCents: sub.priceCents,
+      currentPeriodEnd: sub.currentPeriodEnd,
+      cancelAtPeriodEnd: sub.cancelAtPeriodEnd
+    } : null })
   } catch (error) {
     return res.status(500).json({ error: 'Erro ao buscar assinatura.', code: 'BILLING_ERROR' })
+  }
+}
+
+export async function getMyLimits(req, res) {
+  try {
+    const data = await getPlanLimits(req.auth)
+    return res.status(200).json(data)
+  } catch (error) {
+    return res.status(500).json({ error: 'Erro ao buscar limites do plano.', code: 'BILLING_ERROR' })
   }
 }
 
@@ -60,14 +77,12 @@ export async function cancelSubscriptionHandler(req, res) {
 
 export async function webhookHandler(req, res) {
   try {
-    const { provider } = req.query || {}
-    const { eventType, payload, signature } = req.body || {}
-
-    if (!provider) {
-      return res.status(400).json({ error: 'Provedor não informado.', code: 'MISSING_PROVIDER' })
-    }
-
-    const result = await processWebhook({ provider, eventType, payload, signature })
+    const { provider } = req.params || {}
+    const result = await processWebhook({
+      provider,
+      rawBody: req.body,
+      signature: req.get('stripe-signature')
+    })
     return res.status(200).json({ ok: true, ...result })
   } catch (error) {
     if (error.statusCode) {

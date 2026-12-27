@@ -1,12 +1,14 @@
-import { useCallback, useMemo, useState } from 'react'
-import { Eye, EyeOff, HelpCircle } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ChevronDown, ChevronUp, HelpCircle } from 'lucide-react'
 import { dataService } from '../services/dataService'
 import { useAsyncData } from '../hooks/useAsyncData'
-import { useMonth } from '../context/MonthContext'
-import { useValueVisibility, maskValue } from '../context/ValueVisibilityContext'
+import { usePersistentState } from '../hooks/usePersistentState'
+import { useMonth } from '../context/monthState'
+import { useValueVisibility, maskValue } from '../context/valueVisibility'
 import { formatCurrency, getMonthName } from '../utils/formatters'
 import { getBalance, getBudgetProgress, getExpensesByCategory } from '../services/calculations'
 import { buildDashboardInsights } from '../services/dashboardInsights'
+import { getFutureMonthsForecast } from '../services/futureBills'
 import {
   getComparison,
   getMonthTotals,
@@ -31,7 +33,7 @@ import GoalsWidget from '../components/dashboard/GoalsWidget'
 import PortfolioWidget from '../components/dashboard/PortfolioWidget'
 import RecentTransactions from '../components/dashboard/RecentTransactions'
 import RecurringBills from '../components/recurring-bills/RecurringBills'
-import { Button, useFeedback, ErrorState } from '../components/common'
+import { Button, useFeedback, ErrorState, EyeToggleIcon } from '../components/common'
 import { TransactionFormModal } from '../components/transactions/TransactionFormModal'
 import '../App.css'
 
@@ -90,6 +92,21 @@ function Dashboard({ onNavigate }) {
   const { month: mesSelecionado, setMonth: setMesSelecionado } = useMonth()
   const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false)
   const [busyBillId, setBusyBillId] = useState(null)
+  const [showWidgets, setShowWidgets] = usePersistentState('dashboard:show-widgets', false)
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      const tag = event.target?.tagName?.toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable) return
+      if (event.key === 'n' || event.key === 'N') {
+        event.preventDefault()
+        setIsTransactionModalOpen(true)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
     const [transactions, budgets, categories, bills, goals, investmentOverview] = await Promise.all([
@@ -213,7 +230,7 @@ function Dashboard({ onNavigate }) {
   ])
 
   const monthlyTrend = useMemo(
-    () => getMonthlyTrend(transactions, mesSelecionado, 6),
+    () => getMonthlyTrend(transactions, mesSelecionado, 12),
     [transactions, mesSelecionado]
   )
 
@@ -291,6 +308,14 @@ function Dashboard({ onNavigate }) {
     }
   }
 
+  const futureForecast = useMemo(
+    () => getFutureMonthsForecast(transactions, bills, categories, mesSelecionado, 2),
+    [transactions, bills, categories, mesSelecionado]
+  )
+  const currentMonthPendingBills = futureForecast[0]?.recurringTotal ?? 0
+  const freeBalance = monthlyTotals.balance - currentMonthPendingBills
+  const nextMonthForecast = futureForecast[1] ?? { total: 0, items: [] }
+
   const stats = [
     {
       id: 'balance',
@@ -298,7 +323,9 @@ function Dashboard({ onNavigate }) {
       title: 'Saldo do mês',
       featured: true,
       value: <AnimatedCurrency value={monthlyTotals.balance} />,
-      secondary: `Taxa de poupança: ${savingsRate === null ? '—' : `${savingsRate}%`} · Acumulado: ${formatMoney(accumulatedBalance)}`,
+      secondary: currentMonthPendingBills > 0
+        ? `Livre: ${formatMoney(freeBalance)} (${formatMoney(currentMonthPendingBills)} a pagar) · Poupança: ${savingsRate === null ? '—' : `${savingsRate}%`}`
+        : `Taxa de poupança: ${savingsRate === null ? '—' : `${savingsRate}%`} · Acumulado: ${formatMoney(accumulatedBalance)}`,
       hint: comparisonHint(balanceComparison, previousMonthLabel),
       trend: buildCardTrend('balance', balanceComparison),
       actionLabel: 'Ver extrato',
@@ -356,9 +383,7 @@ function Dashboard({ onNavigate }) {
             aria-pressed={hideValues}
             title={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
           >
-            {hideValues
-              ? <EyeOff size={18} strokeWidth={2} aria-hidden="true" />
-              : <Eye size={18} strokeWidth={2} aria-hidden="true" />}
+            <EyeToggleIcon size={20} hidden={hideValues} />
           </Button>
           <Button
             variant="ghost"
@@ -369,7 +394,11 @@ function Dashboard({ onNavigate }) {
           >
             <HelpCircle size={18} strokeWidth={2} aria-hidden="true" />
           </Button>
-          <Button variant="primary" onClick={() => setIsTransactionModalOpen(true)}>
+          <Button
+            variant="primary"
+            onClick={() => setIsTransactionModalOpen(true)}
+            title="Nova movimentação (atalho: N)"
+          >
             Nova movimentação
           </Button>
         </div>
@@ -401,6 +430,21 @@ function Dashboard({ onNavigate }) {
               />
             ))}
           </section>
+
+          {nextMonthForecast.total > 0 && (
+            <div className="dashboard-future-strip">
+              <div className="dashboard-future-strip-info">
+                <span className="dashboard-future-strip-label">Próximo mês (previsto):</span>
+                <strong className="dashboard-future-strip-value">{formatMoney(nextMonthForecast.total)}</strong>
+                <span className="dashboard-future-strip-meta">
+                  · {nextMonthForecast.items.length} {nextMonthForecast.items.length === 1 ? 'lançamento' : 'lançamentos'}
+                </span>
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => onNavigate?.('future-bills')}>
+                Ver previsão →
+              </Button>
+            </div>
+          )}
 
           <DashboardInsights insights={insights} onAction={handleInsightAction} />
 
@@ -465,17 +509,31 @@ function Dashboard({ onNavigate }) {
             />
           </div>
 
-          <section className="dashboard-widgets-grid" aria-label="Metas e carteira de investimentos">
-            <GoalsWidget
-              goals={goals}
-              formatMoney={formatMoney}
-              onManage={() => onNavigate?.('goals')}
-            />
-            <PortfolioWidget
-              overview={investmentOverview}
-              formatMoney={formatMoney}
-              onManage={() => onNavigate?.('investments')}
-            />
+          <section className="dashboard-widgets-collapsible" aria-label="Metas e carteira de investimentos">
+            <button
+              type="button"
+              className="dashboard-widgets-toggle"
+              onClick={() => setShowWidgets(prev => !prev)}
+              aria-expanded={showWidgets}
+            >
+              <span>Metas e carteira de investimentos</span>
+              {showWidgets ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
+            </button>
+
+            {showWidgets && (
+              <div className="dashboard-widgets-grid">
+                <GoalsWidget
+                  goals={goals}
+                  formatMoney={formatMoney}
+                  onManage={() => onNavigate?.('goals')}
+                />
+                <PortfolioWidget
+                  overview={investmentOverview}
+                  formatMoney={formatMoney}
+                  onManage={() => onNavigate?.('investments')}
+                />
+              </div>
+            )}
           </section>
         </>
       )}

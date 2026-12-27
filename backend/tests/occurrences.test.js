@@ -8,14 +8,16 @@ import {
   importSnapshot,
   validateImportPayload
 } from '../src/services/maintenanceService.js'
-import { cleanupCategory, cleanupRecurringBill, unique } from './helpers.js'
+import { cleanupCategory, cleanupRecurringBill, unique, testActor, prepareIntegrationTest } from './helpers.js'
 
 after(async () => {
   await prisma.$disconnect()
 })
 
+await prepareIntegrationTest()
+
 async function createBill(categoryId, overrides = {}) {
-  return recurringBillService.createRecurringBill({
+  return recurringBillService.createRecurringBill(testActor, {
     description: unique('Conta'),
     amount: 100,
     amountMode: 'variable',
@@ -39,12 +41,12 @@ async function getOccurrence(billId, date) {
 }
 
 test('pagar cria ocorrência paga vinculada à transação e não duplica', async () => {
-  const category = await categoryService.createCategory({ name: unique('Occ'), type: 'expense' })
+  const category = await categoryService.createCategory({ name: unique('Occ'), type: 'expense' }, testActor)
   let bill
 
   try {
     bill = await createBill(category.id)
-    const result = await recurringBillService.markOccurrencePaid(bill.id, '2026-12-10')
+    const result = await recurringBillService.markOccurrencePaid(testActor, bill.id, '2026-12-10')
     const occurrence = await getOccurrence(bill.id, '2026-12-10')
 
     assert.equal(occurrence.isPaid, true)
@@ -52,10 +54,10 @@ test('pagar cria ocorrência paga vinculada à transação e não duplica', asyn
     assert.equal(occurrence.transactionId, result.transaction.id)
     assert.equal(Number(occurrence.amount), 100)
 
-    const again = await recurringBillService.markOccurrencePaid(bill.id, '2026-12-10')
+    const again = await recurringBillService.markOccurrencePaid(testActor, bill.id, '2026-12-10')
     assert.equal(again.alreadyPaid, true)
-    assert.equal(await prisma.transaction.count({ where: { recurringBillId: bill.id } }), 1)
-    assert.equal(await prisma.recurringBillOccurrence.count({ where: { recurringBillId: bill.id } }), 1)
+    assert.equal(await prisma.transaction.count({ where: { recurringBill: { userId: testActor.userId, id: bill.id } } }), 1)
+    assert.equal(await prisma.recurringBillOccurrence.count({ where: { recurringBill: { userId: testActor.userId, id: bill.id } } }), 1)
   } finally {
     if (bill) await cleanupRecurringBill(bill.id)
     await cleanupCategory(category.id)
@@ -63,18 +65,18 @@ test('pagar cria ocorrência paga vinculada à transação e não duplica', asyn
 })
 
 test('alterar valor da ocorrência paga atualiza ocorrência e despesa vinculada', async () => {
-  const category = await categoryService.createCategory({ name: unique('OccValor'), type: 'expense' })
+  const category = await categoryService.createCategory({ name: unique('OccValor'), type: 'expense' }, testActor)
   let bill
 
   try {
     bill = await createBill(category.id)
-    const paid = await recurringBillService.markOccurrencePaid(bill.id, '2026-12-10')
-    const result = await recurringBillService.setOccurrenceAmount(bill.id, '2026-12-10', 275.5)
+    const paid = await recurringBillService.markOccurrencePaid(testActor, bill.id, '2026-12-10')
+    const result = await recurringBillService.setOccurrenceAmount(testActor, bill.id, '2026-12-10', 275.5)
 
     assert.equal(result.transactionUpdated, true)
     assert.equal(Number((await getOccurrence(bill.id, '2026-12-10')).amount), 275.5)
     assert.equal(
-      Number((await prisma.transaction.findUnique({ where: { id: paid.transaction.id } })).amount),
+      Number((await prisma.transaction.findUnique({ where: { id: paid.transaction.id, userId: testActor.userId } })).amount),
       275.5
     )
   } finally {
@@ -84,13 +86,13 @@ test('alterar valor da ocorrência paga atualiza ocorrência e despesa vinculada
 })
 
 test('desmarcar preserva a ocorrência (histórico) e remove apenas a despesa', async () => {
-  const category = await categoryService.createCategory({ name: unique('OccUnpaid'), type: 'expense' })
+  const category = await categoryService.createCategory({ name: unique('OccUnpaid'), type: 'expense' }, testActor)
   let bill
 
   try {
     bill = await createBill(category.id)
-    await recurringBillService.markOccurrencePaid(bill.id, '2026-12-10')
-    const result = await recurringBillService.markOccurrenceUnpaid(bill.id, '2026-12-10')
+    await recurringBillService.markOccurrencePaid(testActor, bill.id, '2026-12-10')
+    const result = await recurringBillService.markOccurrenceUnpaid(testActor, bill.id, '2026-12-10')
     const occurrence = await getOccurrence(bill.id, '2026-12-10')
 
     assert.equal(result.removed, true)
@@ -99,7 +101,7 @@ test('desmarcar preserva a ocorrência (histórico) e remove apenas a despesa', 
     assert.equal(occurrence.paidAt, null)
     assert.equal(occurrence.transactionId, null)
     assert.equal(Number(occurrence.amount), 100)
-    assert.equal(await prisma.transaction.count({ where: { recurringBillId: bill.id } }), 0)
+    assert.equal(await prisma.transaction.count({ where: { recurringBill: { userId: testActor.userId, id: bill.id } } }), 0)
   } finally {
     if (bill) await cleanupRecurringBill(bill.id)
     await cleanupCategory(category.id)
@@ -107,26 +109,26 @@ test('desmarcar preserva a ocorrência (histórico) e remove apenas a despesa', 
 })
 
 test('excluir a conta remove ocorrências mas preserva movimentações históricas', async () => {
-  const category = await categoryService.createCategory({ name: unique('OccDelete'), type: 'expense' })
+  const category = await categoryService.createCategory({ name: unique('OccDelete'), type: 'expense' }, testActor)
   const bill = await createBill(category.id)
-  const paid = await recurringBillService.markOccurrencePaid(bill.id, '2026-12-10')
+  const paid = await recurringBillService.markOccurrencePaid(testActor, bill.id, '2026-12-10')
 
   try {
-    await recurringBillService.deleteRecurringBill(bill.id)
+    await recurringBillService.deleteRecurringBill(testActor, bill.id)
 
-    assert.equal(await prisma.recurringBillOccurrence.count({ where: { recurringBillId: bill.id } }), 0)
-    const historical = await prisma.transaction.findUnique({ where: { id: paid.transaction.id } })
+    assert.equal(await prisma.recurringBillOccurrence.count({ where: { recurringBill: { userId: testActor.userId, id: bill.id } } }), 0)
+    const historical = await prisma.transaction.findUnique({ where: { id: paid.transaction.id, userId: testActor.userId } })
     assert.ok(historical)
     assert.equal(historical.recurringBillId, null)
     assert.equal(historical.recurringOccurrenceDate, null)
   } finally {
-    await prisma.transaction.deleteMany({ where: { id: paid.transaction.id } })
+    await prisma.transaction.deleteMany({ where: { id: paid.transaction.id, userId: testActor.userId } })
     await cleanupCategory(category.id)
   }
 })
 
 test('unicidade impede duas ocorrências para a mesma conta e data', async () => {
-  const category = await categoryService.createCategory({ name: unique('OccUnique'), type: 'expense' })
+  const category = await categoryService.createCategory({ name: unique('OccUnique'), type: 'expense' }, testActor)
   let bill
 
   try {
@@ -166,10 +168,10 @@ test('importação materializa os campos JSON legados em ocorrências', async ()
           occurrenceAmounts: { '2026-02-05': 55, '2026-03-05': 60 }
         }]
       }
-    }))
+    }), { actor: testActor })
 
     const occurrences = await prisma.recurringBillOccurrence.findMany({
-      where: { recurringBillId: billId },
+      where: { recurringBill: { userId: testActor.userId, id: billId } },
       orderBy: { dueDate: 'asc' }
     })
 
@@ -182,7 +184,7 @@ test('importação materializa os campos JSON legados em ocorrências', async ()
       [['2026-02-05', 55, true], ['2026-03-05', 60, false]]
     )
   } finally {
-    await prisma.recurringBillOccurrence.deleteMany({ where: { recurringBillId: billId } })
-    await prisma.recurringBill.deleteMany({ where: { id: billId } })
+    await prisma.recurringBillOccurrence.deleteMany({ where: { recurringBill: { userId: testActor.userId, id: billId } } })
+    await prisma.recurringBill.deleteMany({ where: { id: billId, userId: testActor.userId } })
   }
 })

@@ -1,6 +1,8 @@
 import { prisma } from '../lib/prisma.js'
 import { formatDateOnly } from '../lib/dates.js'
+import { assertActor, ownerWhere } from '../lib/scoping.js'
 import { withSerializableRetry } from '../lib/prismaTransactions.js'
+import { enforcePlanLimit } from './billingService.js'
 
 function serializeTransaction(transaction) {
   if (!transaction) return null
@@ -15,11 +17,11 @@ function serializeTransaction(transaction) {
   }
 }
 
-async function assertCategoryForType(db, categoryId, type) {
+async function assertCategoryForType(db, categoryId, type, actor) {
   if (!categoryId) return
 
   const category = await db.category.findUnique({
-    where: { id: categoryId }
+    where: ownerWhere(actor, { id: categoryId })
   })
 
   if (!category || category.type !== type) {
@@ -50,12 +52,28 @@ function occurrenceDate(data) {
     : null
 }
 
-async function assertNoDuplicateOccurrence(db, data, excludeId = null) {
+async function assertOwnedReferences(db, data, actor) {
+  if (data.investmentId) {
+    const investment = await db.investment.findFirst({
+      where: ownerWhere(actor, { id: data.investmentId }), select: { id: true }
+    })
+    if (!investment) throw new Error('INVALID_INVESTMENT')
+  }
+  if (data.recurringBillId) {
+    const bill = await db.recurringBill.findFirst({
+      where: ownerWhere(actor, { id: data.recurringBillId }), select: { id: true }
+    })
+    if (!bill) throw new Error('INVALID_RECURRING_LINK')
+  }
+}
+
+async function assertNoDuplicateOccurrence(db, data, actor, excludeId = null) {
   if (!data.recurringBillId || !data.recurringOccurrenceDate) return
 
   const existing = await db.transaction.findFirst({
     where: {
       recurringBillId: data.recurringBillId,
+      userId: actor.userId,
       recurringOccurrenceDate: occurrenceDate(data),
       ...(excludeId ? { id: { not: excludeId } } : {})
     }
@@ -64,7 +82,7 @@ async function assertNoDuplicateOccurrence(db, data, excludeId = null) {
   if (existing) throw new Error('DUPLICATE_OCCURRENCE')
 }
 
-async function syncOccurrenceFromTransaction(tx, transaction) {
+async function syncOccurrenceFromTransaction(tx, transaction, actor) {
   if (!transaction.recurringBillId || !transaction.recurringOccurrenceDate) return
 
   const recurringBillId = transaction.recurringBillId
@@ -73,7 +91,9 @@ async function syncOccurrenceFromTransaction(tx, transaction) {
     recurringBillId_dueDate: { recurringBillId, dueDate }
   }
 
-  const occurrence = await tx.recurringBillOccurrence.findUnique({ where })
+  const occurrence = await tx.recurringBillOccurrence.findFirst({
+    where: { ...where, recurringBill: { userId: actor.userId } }
+  })
 
   if (!occurrence) {
     await tx.recurringBillOccurrence.create({
@@ -114,11 +134,34 @@ function transactionData(data) {
   }
 }
 
-export async function getAllTransactions() {
-  const transactions = await prisma.transaction.findMany({
-    orderBy: {
-      date: 'desc'
-    },
+export async function getAllTransactions(actor, pagination = null, db = prisma) {
+  assertActor(actor)
+  if (pagination) {
+    const { page, pageSize } = pagination
+    const skip = (page - 1) * pageSize
+    // Sequencial de propósito: `db` pode ser o client de uma transação
+    // interativa, e o pg não aceita queries concorrentes no mesmo client.
+    const transactions = await db.transaction.findMany({
+      where: ownerWhere(actor),
+      skip,
+      take: pageSize,
+      orderBy: [{ date: 'desc' }, { id: 'desc' }],
+      include: { category: true }
+    })
+    const total = await db.transaction.count({ where: ownerWhere(actor) })
+
+    return {
+      items: transactions.map(serializeTransaction),
+      page,
+      pageSize,
+      total,
+      totalPages: Math.ceil(total / pageSize)
+    }
+  }
+
+  const transactions = await db.transaction.findMany({
+    where: ownerWhere(actor),
+    orderBy: [{ date: 'desc' }, { id: 'desc' }],
     include: {
       category: true
     }
@@ -127,9 +170,9 @@ export async function getAllTransactions() {
   return transactions.map(serializeTransaction)
 }
 
-export async function getTransactionById(id) {
-  const transaction = await prisma.transaction.findUnique({
-    where: { id },
+export async function getTransactionById(id, actor, db = prisma) {
+  const transaction = await db.transaction.findFirst({
+    where: ownerWhere(actor, { id }),
     include: {
       category: true
     }
@@ -138,30 +181,43 @@ export async function getTransactionById(id) {
   return serializeTransaction(transaction)
 }
 
-export async function createTransaction(data) {
-  await assertCategoryForType(prisma, data.categoryId, data.type)
+export async function createTransaction(data, actor, db = prisma) {
+  assertActor(actor)
+  if (db.transaction?.count && data.date) {
+    const refDate = new Date(`${data.date}T00:00:00.000Z`)
+    const monthStart = new Date(Date.UTC(refDate.getUTCFullYear(), refDate.getUTCMonth(), 1))
+    const monthEnd = new Date(Date.UTC(refDate.getUTCFullYear(), refDate.getUTCMonth() + 1, 1))
+    const monthlyCount = await db.transaction.count({
+      where: ownerWhere(actor, { date: { gte: monthStart, lt: monthEnd } })
+    })
+    await enforcePlanLimit(actor, 'transactions', monthlyCount, db)
+  }
+  await assertCategoryForType(db, data.categoryId, data.type, actor)
   assertRecurringLink(data)
+  await assertOwnedReferences(db, data, actor)
 
   return withSerializableRetry(async tx => {
-    await assertNoDuplicateOccurrence(tx, data)
+    await assertNoDuplicateOccurrence(tx, data, actor)
 
     const transaction = await tx.transaction.create({
-      data: transactionData(data),
+      data: { ...transactionData(data), userId: actor.userId },
       include: { category: true }
     })
 
-    await syncOccurrenceFromTransaction(tx, transaction)
+    await syncOccurrenceFromTransaction(tx, transaction, actor)
 
     return serializeTransaction(transaction)
-  })
+  }, { client: db })
 }
 
-export async function updateTransaction(id, data) {
-  await assertCategoryForType(prisma, data.categoryId, data.type)
+export async function updateTransaction(id, data, actor, db = prisma) {
+  assertActor(actor)
+  await assertCategoryForType(db, data.categoryId, data.type, actor)
   assertRecurringLink(data)
+  await assertOwnedReferences(db, data, actor)
 
   return withSerializableRetry(async tx => {
-    const current = await tx.transaction.findUnique({ where: { id } })
+    const current = await tx.transaction.findFirst({ where: ownerWhere(actor, { id }) })
 
     if (!current) {
       const error = new Error('Movimentação não encontrada.')
@@ -179,24 +235,25 @@ export async function updateTransaction(id, data) {
     // recorrente; mudá-lo por aqui dessincronizaria pagamentos e despesas.
     if (linkChanged) throw new Error('RECURRING_LINK_LOCKED')
 
-    await assertNoDuplicateOccurrence(tx, data, id)
+    await assertNoDuplicateOccurrence(tx, data, actor, id)
 
     const transaction = await tx.transaction.update({
-      where: { id },
+      where: ownerWhere(actor, { id }),
       data: transactionData(data),
       include: { category: true }
     })
 
-    await syncOccurrenceFromTransaction(tx, transaction)
+    await syncOccurrenceFromTransaction(tx, transaction, actor)
 
     return serializeTransaction(transaction)
-  })
+  }, { client: db })
 }
 
-export async function deleteTransaction(id) {
+export async function deleteTransaction(id, actor, db = prisma) {
+  assertActor(actor)
   return withSerializableRetry(async tx => {
-    const transaction = await tx.transaction.findUnique({
-      where: { id }
+    const transaction = await tx.transaction.findFirst({
+      where: ownerWhere(actor, { id })
     })
 
     if (!transaction) {
@@ -212,6 +269,7 @@ export async function deleteTransaction(id) {
       const remaining = await tx.transaction.count({
         where: {
           recurringBillId: transaction.recurringBillId,
+          userId: actor.userId,
           recurringOccurrenceDate: transaction.recurringOccurrenceDate,
           id: { not: id }
         }
@@ -220,6 +278,7 @@ export async function deleteTransaction(id) {
       if (remaining === 0) {
         const occurrence = await tx.recurringBillOccurrence.findFirst({
           where: {
+            recurringBill: { userId: actor.userId },
             OR: [
               { transactionId: transaction.id },
               {
@@ -243,6 +302,6 @@ export async function deleteTransaction(id) {
       }
     }
 
-    return tx.transaction.delete({ where: { id } })
-  })
+    return tx.transaction.delete({ where: ownerWhere(actor, { id }) })
+  }, { client: db })
 }

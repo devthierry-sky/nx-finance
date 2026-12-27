@@ -1,5 +1,6 @@
 import { getCurrentMonthYear } from '../utils/formatters.js'
 import { getTotalByType, roundMoney } from './calculations.js'
+import { generateBillOccurrences } from './recurringOccurrences.js'
 
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/
 
@@ -76,6 +77,36 @@ export function getMonthlyTrend(transactions, endMonth, months = 6) {
   return Array.from({ length: count }, (_, index) => {
     const month = shiftMonth(endMonth, index - (count - 1))
     return { month, ...getMonthTotals(transactions, month) }
+  })
+}
+
+export function getFutureExpensesTrend(transactions, recurringBills, startMonth, months = 6) {
+  const count = Math.max(1, Math.trunc(Number(months) || 6))
+  const bills = Array.isArray(recurringBills) ? recurringBills : []
+  const txList = Array.isArray(transactions) ? transactions : []
+
+  return Array.from({ length: count }, (_, index) => {
+    const month = shiftMonth(startMonth, index + 1)
+    const [yearStr, monthStr] = month.split('-')
+    const lastDay = new Date(Number(yearStr), Number(monthStr), 0).getDate()
+    const periodStart = `${month}-01`
+    const periodEnd = `${month}-${String(lastDay).padStart(2, '0')}`
+
+    const scheduled = getMonthTotals(txList, month).expense
+    let recurringCents = 0
+
+    for (const bill of bills) {
+      const occurrences = generateBillOccurrences(bill, periodStart, periodEnd, txList)
+      for (const occ of occurrences) {
+        if (occ.status !== 'paid') {
+          recurringCents += Math.round((Number(occ.amount) || 0) * 100)
+        }
+      }
+    }
+
+    const recurring = roundMoney(recurringCents / 100)
+    const expense = roundMoney(scheduled + recurring)
+    return { month, expense, scheduled, recurring }
   })
 }
 

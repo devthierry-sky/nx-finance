@@ -1,29 +1,26 @@
 import './App.css'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import { MainLayout } from './components/layout'
 import { FeedbackProvider, ErrorBoundary } from './components/common'
+import { LoadingState } from './components/common/AsyncState'
 import { ValueVisibilityProvider } from './context/ValueVisibilityContext'
 import { MonthProvider } from './context/MonthContext'
-import { useSession } from './context/sessionContext'
+import { useSession } from './context/sessionState.js'
 import PageContent from './pages/PageContent'
-import { LoginPage, LegacyMigrationWizard } from './pages/auth'
-import { LandingPage, LegalPage } from './pages/public'
+import { apiClient } from './services/api/apiClient.js'
+
+// Rotas públicas e de onboarding sob demanda: quem entra direto no painel
+// não baixa landing/login/migração (e vice-versa).
+const LoginPage = lazy(() => import('./pages/auth/LoginPage'))
+const LegacyMigrationWizard = lazy(() => import('./pages/auth/LegacyMigrationWizard'))
+const LandingPage = lazy(() => import('./pages/public/LandingPage'))
+const LegalPage = lazy(() => import('./pages/public/LegalPage'))
 
 // Rotas públicas (não exigem autenticação)
-const PUBLIC_PATHS = ['/', '/entrar', '/planos', '/termos', '/privacidade', '/lgpd', '/onboarding']
+// '/onboarding' é uma rota autenticada e opcional para importar dados antigos.
+const PUBLIC_PATHS = ['/', '/entrar', '/planos', '/termos', '/privacidade', '/lgpd']
 
 const LEGAL_PATHS = ['/termos', '/privacidade', '/lgpd']
-
-const LEGACY_KEYS = [
-  'monevo_categories',
-  'monevo_investments',
-  'monevo_recurring_bills',
-  'monevo_transactions',
-  'monevo_budgets',
-  'monevo_goals',
-  'monevo_settings',
-  'monevo_hide_values'
-]
 
 function isPublicPath(pathname) {
   return PUBLIC_PATHS.includes(pathname)
@@ -48,12 +45,11 @@ function AppShell() {
 }
 
 export function App() {
-  const { session, loading, authenticated, login, logout } = useSession()
+  const { loading, authenticated } = useSession()
 
-  // Enquanto carrega a sessão, não renderiza nada (evita flicker).
-  if (loading) return null
-
+  // Hooks devem ser chamados incondicionalmente, antes de qualquer retorno antecipado.
   const [pathname, setPathname] = useState(window.location.pathname)
+  const checkoutStarted = useRef(false)
 
   useEffect(() => {
     const onPopState = () => setPathname(window.location.pathname)
@@ -61,44 +57,77 @@ export function App() {
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
 
+  useEffect(() => {
+    if (loading || !authenticated || pathname !== '/app' || checkoutStarted.current) return
+    const params = new URLSearchParams(window.location.search)
+    const plan = params.get('checkoutPlan')
+    if (!plan) return
+    if (!['basico', 'profissional', 'vitalicio'].includes(plan)) {
+      window.location.replace('/app')
+      return
+    }
+
+    checkoutStarted.current = true
+    apiClient.post('/billing/subscription', { plan, provider: 'stripe' })
+      .then(({ checkoutUrl }) => {
+        if (!checkoutUrl) throw new Error('O Stripe não retornou o endereço do checkout.')
+        window.location.assign(checkoutUrl)
+      })
+      .catch(() => window.location.replace('/planos?checkout=unavailable'))
+  }, [loading, authenticated, pathname])
+
+  // Enquanto carrega a sessão, não renderiza nada (evita flicker).
+  if (loading) return null
+
   // Roteamento público vs autenticado
   if (isPublicPath(pathname)) {
     if (pathname === '/entrar') {
-      return <LoginPage />
+      return (
+        <Suspense fallback={<LoadingState label="Carregando login…" />}>
+          <LoginPage />
+        </Suspense>
+      )
     }
     if (LEGAL_PATHS.includes(pathname)) {
       const type = pathname.slice(1) // 'termos' | 'privacidade' | 'lgpd'
-      return <LegalPage type={type} />
+      return (
+        <Suspense fallback={<LoadingState label="Carregando página…" />}>
+          <LegalPage type={type} />
+        </Suspense>
+      )
     }
     // Landing pública (/ e /planos)
-    return <LandingPage />
+    return (
+      <Suspense fallback={<LoadingState label="Carregando NX FINANCE…" />}>
+        <LandingPage />
+      </Suspense>
+    )
   }
 
   // Qualquer outra rota exige autenticação
   if (!authenticated) {
-    // Redireciona para login preservando a rota pretendida
-    const returnTo = pathname === '/' ? '/' : pathname
-    window.location.href = `/entrar?returnTo=${encodeURIComponent(returnTo)}`
-    return null
+    return (
+      <Suspense fallback={<LoadingState label="Carregando login…" />}>
+        <LoginPage />
+      </Suspense>
+    )
   }
 
-  // Se há dados legados no localStorage e ainda não fez onboarding, redireciona
-  const hasLegacy = (() => {
-    try {
-      return LEGACY_KEYS.some((k) => Boolean(localStorage.getItem(k)))
-    } catch { return false }
-  })()
-
-  if (hasLegacy && pathname !== '/onboarding') {
-    window.location.href = '/onboarding'
-    return null
-  }
-
-  // Rota de onboarding de migração (apenas autenticado)
+  // A migração é opcional e só abre quando o usuário acessa /onboarding.
   if (pathname === '/onboarding') {
-    return <LegacyMigrationWizard onComplete={() => {
-      window.location.href = '/app'
-    }} />
+    if (new URLSearchParams(window.location.search).get('migrate') !== '1') {
+      window.location.replace('/app')
+      return null
+    }
+
+    return (
+      <Suspense fallback={<LoadingState label="Carregando migração…" />}>
+        <LegacyMigrationWizard onComplete={() => {
+          try { localStorage.setItem('nx_legacy_migration_done', '1') } catch { /* ignora */ }
+          window.location.href = '/app'
+        }} />
+      </Suspense>
+    )
   }
 
   // Autenticado: mostra o app.

@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { NxBrandLogo } from '../../components/common/NxBrandLogo'
 import { Button } from '../../components/common/Button'
-import { useSession } from '../../context/sessionContext'
-import { apiClient, UNAUTHORIZED_EVENT } from '../../services/api/apiClient.js'
+import { useSession } from '../../context/sessionState.js'
+import { apiClient } from '../../services/api/apiClient.js'
 import './migration.css'
 import '../../App.css'
 
@@ -44,26 +44,28 @@ function detectLegacyData() {
 }
 
 export function LegacyMigrationWizard({ onComplete }) {
-  const { authenticated, logout } = useSession()
+  const { authenticated } = useSession()
   const [stepIndex, setStepIndex] = useState(0)
-  const [legacy, setLegacy] = useState(null)
+  const [legacy] = useState(() => authenticated ? detectLegacyData() : null)
   const [selected, setSelected] = useState({})
   const [strategy, setStrategy] = useState('merge')
   const [confirmed, setConfirmed] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [result, setResult] = useState(null)
 
-  useEffect(() => {
-    if (!authenticated) return
-    setLegacy(detectLegacyData())
-  }, [authenticated])
-
   const current = STEPS[stepIndex]
   const totalLegacyCount = Object.values(legacy?.counts ?? {}).reduce((a, b) => a + b, 0)
 
+  const finish = () => {
+    // Marca onboarding como concluído/pulado para não cair em loop com /app
+    try { localStorage.setItem('nx_legacy_migration_done', '1') } catch { /* ignora */ }
+    if (onComplete) onComplete()
+    else window.location.href = '/app'
+  }
+
   const nextStep = () => {
     if (stepIndex < STEPS.length - 1) setStepIndex(stepIndex + 1)
-    else if (onComplete) onComplete()
+    else finish()
   }
 
   const prevStep = () => {
@@ -104,7 +106,6 @@ export function LegacyMigrationWizard({ onComplete }) {
       // A importação real usa o endpoint de maintenance do backend (protegido por auth)
       const res = await apiClient.post('/maintenance/import', { mode: 'merge', data: payload, strategy })
       setResult(res.data)
-      setDone(true)
       nextStep()
     } catch (error) {
       setResult({ error: error.message || 'Erro na importação.' })
@@ -173,6 +174,9 @@ export function LegacyMigrationWizard({ onComplete }) {
                 <Button variant="primary" onClick={handleBackup} disabled={submitting}>
                   {submitting ? 'Processando…' : 'Baixar backup e continuar'}
                 </Button>
+                <Button variant="secondary" onClick={finish} disabled={submitting}>
+                  Pular por enquanto e ir ao painel
+                </Button>
               </div>
             </section>
           )}
@@ -230,6 +234,11 @@ export function LegacyMigrationWizard({ onComplete }) {
 
           {current.id === 'confirm' && (
             <section className="migration-panel migration-confirm">
+              {result?.error && (
+                <div className="migration-alert migration-alert-confirm" role="alert">
+                  A importação não foi concluída: {result.error}
+                </div>
+              )}
               <div className="migration-alert migration-alert-confirm">
                 <strong>Confirmação explícita requerida.</strong>
                 Esta ação enviará os dados selecionados para sua conta NX FINANCE. Sua cópia local <strong>não será apagada</strong> nesta etapa.
@@ -273,10 +282,7 @@ export function LegacyMigrationWizard({ onComplete }) {
                 <p className="migration-text">
                   Sua cópia local permanece no navegador. Você pode removê-la nas Configurações quando estiver confortável.
                 </p>
-                <Button variant="primary" onClick={() => {
-                  if (onComplete) onComplete()
-                  else window.location.href = '/app'
-                }}>
+                <Button variant="primary" onClick={finish}>
                   Ir para o Dashboard
                 </Button>
               </div>

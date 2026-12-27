@@ -1,5 +1,5 @@
 {
-  "name": "monevo",
+  "name": "nx-finance",
   "private": true,
   "version": "1.0.0",
   "description": "Gerenciador financeiro pessoal Full Stack",
@@ -10,6 +10,7 @@
     "test": "npm --prefix frontend test && npm --prefix backend test",
     "lint": "npm --prefix frontend run lint",
     "build": "npm --prefix frontend run build",
-    "db:migrate": "npm --prefix backend run db:migrate"
+    "db:migrate": "npm --prefix backend run db:migrate",
+    "security:scan": "strix -n --target ./backend --target ./frontend --scan-mode quick"
   }
 }

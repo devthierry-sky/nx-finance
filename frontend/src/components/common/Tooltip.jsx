@@ -1,4 +1,4 @@
-import {
+﻿import {
   cloneElement,
   isValidElement,
   useCallback,
@@ -37,14 +37,6 @@ export function Tooltip({ children, content, position = 'top', disabled = false,
   }, [position])
 
   useEffect(() => {
-    if (tooltipVisible) {
-      updatePosition()
-    } else {
-      setCoords(null)
-    }
-  }, [tooltipVisible, updatePosition])
-
-  useEffect(() => {
     if (!coords) return
 
     const hide = () => setCoords(null)
@@ -58,21 +50,31 @@ export function Tooltip({ children, content, position = 'top', disabled = false,
 
   const child = isValidElement(children)
     ? cloneElement(children, {
-        'aria-describedby': coords
+        'aria-describedby': coords && tooltipVisible
           ? [children.props['aria-describedby'], id].filter(Boolean).join(' ')
           : children.props['aria-describedby']
       })
     : children
+
+  const show = (setState) => {
+    setState(true)
+    if (!disabled && visible) updatePosition()
+  }
+
+  const hide = (setState) => {
+    setState(false)
+    setCoords(null)
+  }
 
   return (
     <>
       <span
         ref={anchorRef}
         className="tooltip-anchor"
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-        onFocusCapture={() => setFocused(true)}
-        onBlurCapture={() => setFocused(false)}
+        onMouseEnter={() => show(setHovered)}
+        onMouseLeave={() => hide(setHovered)}
+        onFocusCapture={() => show(setFocused)}
+        onBlurCapture={() => hide(setFocused)}
       >
         {child}
       </span>

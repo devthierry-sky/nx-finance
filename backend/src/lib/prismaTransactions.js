@@ -6,11 +6,11 @@ import { prisma } from './prisma.js'
  */
 export async function withSerializableRetry(
   run,
-  { attempts = 3, timeout, retryOn = ['P2034'] } = {}
+  { attempts = 3, timeout, retryOn = ['P2034'], client = prisma } = {}
 ) {
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
-      return await prisma.$transaction(run, {
+      return await client.$transaction(run, {
         isolationLevel: 'Serializable',
         ...(timeout ? { timeout } : {})
       })

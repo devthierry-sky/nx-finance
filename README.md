@@ -1,11 +1,12 @@
-# Monevo
+# NX FINANCE
 
 <p align="center">
-  <strong>Your Money. Your Control.</strong>
+  <strong>Suas finanças em reais, sem arredondamentos nem planilhas quebradas.</strong>
 </p>
 
 <p align="center">
-  Um gerenciador financeiro pessoal desenvolvido para centralizar receitas, despesas e investimentos, proporcionando uma visão organizada e clara da vida financeira.
+  Gerenciador financeiro pessoal para organizar lançamentos, orçamentos mensais,
+  contas recorrentes, metas e investimentos em um único painel no navegador.
 </p>
 
 <p align="center">
@@ -32,210 +33,126 @@
 
 ## Sobre o projeto
 
-O **Monevo** é uma aplicação web de gerenciamento financeiro pessoal, desenvolvida com o propósito de simplificar a organização e o acompanhamento das finanças em um único ambiente.
+O **NX FINANCE** é uma aplicação web de gerenciamento financeiro pessoal que centraliza receitas, despesas, contas recorrentes, orçamentos, metas e investimentos em um único ambiente, com valores calculados em centavos para não haver resíduo de ponto flutuante.
 
-A plataforma reúne recursos para gerenciamento de receitas, despesas, investimentos, contas recorrentes, orçamentos e metas financeiras. Por meio de indicadores, gráficos e relatórios, busca proporcionar uma visão mais clara sobre a movimentação e a utilização dos recursos financeiros.
-
-Além de ser uma ferramenta de organização pessoal, o Monevo também representa um projeto prático de desenvolvimento Full Stack, permitindo aplicar conhecimentos de arquitetura de software, desenvolvimento de interfaces, APIs REST, bancos de dados relacionais e integração de serviços externos.
-
-O projeto é desenvolvido de forma incremental, priorizando organização, consistência dos dados, usabilidade e facilidade de manutenção.
+O PostgreSQL é a fonte autoritativa dos dados financeiros. Cada usuário tem seus dados isolados no servidor, com autenticação por sessão, planos com limites de uso e backup/restauração operados pela API.
 
 ## Funcionalidades
 
-### Dashboard financeiro
-- Visão geral da situação financeira com indicadores de receitas, despesas, saldo e investimentos, comparados ao mês anterior.
-- Insights acionáveis do mês (orçamentos em risco, contas recorrentes, variação por categoria e taxa de poupança).
-- Acompanhamento de orçamentos ordenado por risco e distribuição de despesas por categoria.
-- Tendência de receitas e despesas dos últimos 6 meses e movimentações recentes do período.
-- Widgets de metas financeiras e carteira de investimentos.
-- Drill-down dos cards e do gráfico para Movimentações já filtradas por tipo, categoria e mês.
-- Seleção de período acessível por teclado (mês anterior/próximo, seletor de mês e retorno ao mês atual).
-- Oculta/restaura todos os valores monetários do Dashboard com um atalho (`H`).
-- Seleção de períodos para análise financeira.
+### Dashboard
+- Indicadores de receitas, despesas, saldo e investimentos, comparados ao mês anterior.
+- Insights acionáveis do mês (orçamentos em risco, contas recorrentes, variação por categoria, taxa de poupança).
+- Orçamentos ordenados por risco, distribuição de despesas por categoria, tendência dos últimos 6 meses e movimentações recentes.
+- Drill-down para Movimentações já filtradas por tipo, categoria e mês.
+- Seleção de período por teclado e ocultação de todos os valores com o atalho `H`.
 
 ### Movimentações
-- Cadastro e gerenciamento de receitas e despesas.
-- Registro de investimentos.
-- Histórico de movimentações.
-- Pesquisa por descrição, observações e categoria.
-- Filtros por tipo, categoria, período e valor.
-- Ordenação dos registros.
-- Exportação de relatórios financeiros em Excel.
+- Cadastro e gerenciamento de receitas, despesas e investimentos.
+- Pesquisa por descrição, observações e categoria; filtros por tipo, categoria, período e valor; ordenação.
+- Parcelamento mensal com datas geradas até o fim do período.
+- Exportação de relatórios em Excel (indicadores, tabela, resumo por categoria e gráficos nativos).
 
-### Categorias
-- Criação e edição de categorias personalizadas.
-- Separação por tipo de movimentação.
-- Identificação visual por cores.
-- Exclusão de categorias com gerenciamento dos registros associados.
-- Preservação do histórico financeiro durante alterações.
-
-### Contas recorrentes
-- Cadastro e gerenciamento de contas.
-- Diferentes frequências de recorrência.
-- Acompanhamento de vencimentos.
-- Registro e controle de pagamentos.
-- Histórico de ocorrências.
-- Suporte a valores fixos e variáveis por ocorrência.
+### Contas recorrentes e despesas futuras
+- Frequências variadas, valores fixos ou variáveis por ocorrência e controle de pagamento (pagar/desmarcar sem duplicar).
+- Projeção de despesas agendadas e contas pendentes agrupadas por mês.
 
 ### Investimentos
 - Três áreas: Resumo, Carteira e Movimentações.
-- Cadastro de ações, FIIs, ETFs, BDRs, stocks, REITs, criptomoedas, renda fixa e outros.
-- Aportes, retiradas e posição inicial: quantidade e preço na renda variável; valor na renda fixa.
-- Atualização automática de cotações via brapi quando `BRAPI_TOKEN` está configurado, além de atualização manual.
-- Patrimônio atual, total líquido investido, resultado nominal e investimentos do mês.
-- Distribuição por classe e evolução do patrimônio.
+- Ações, FIIs, ETFs, BDRs, stocks, REITs, criptomoedas e renda fixa.
+- Compras, vendas, aportes, resgates, proventos e posição inicial, com replay de operações e preço médio.
+- Cotações automáticas via brapi e CDI/benchmarks via Banco Central quando configurados.
 
-### Orçamentos
-- Definição de limites por categoria.
-- Acompanhamento de despesas.
-- Indicadores de utilização dos limites.
-- Alertas de aproximação ou ultrapassagem do orçamento.
-- Histórico de acompanhamento.
+### Orçamentos e metas
+- Limites mensais por categoria com percentual de uso e alertas por faixa de risco.
+- Metas financeiras com progresso e contribuições.
 
-### Metas financeiras
-- Criação e gerenciamento de metas.
-- Acompanhamento do progresso.
-- Registro de contribuições.
-- Visualização da evolução dos objetivos.
+### Categorias
+- Categorias personalizadas por tipo (receita/despesa), com ícone e cor.
+- Exclusão com reatribuição dos vínculos, preservando o histórico.
 
-### Calendário e notificações
-- Visualização de eventos financeiros.
-- Acompanhamento de vencimentos.
-- Identificação de movimentações previstas e realizadas.
-- Notificações relacionadas a contas, orçamentos, metas e investimentos.
+### Contas, autenticação e planos
+- Cadastro e login com e-mail e senha; login com Google (OIDC) quando o provedor está configurado no servidor.
+- Sessões com cookie `HttpOnly` e proteção CSRF nas mutações; dados isolados por usuário.
+- Planos **Básico**, **Profissional** e **Vitalício**, com limites de lançamentos mensais, categorias e metas; a carteira de investimentos é restrita aos planos pagos.
+- Migração explícita e idempotente da cópia legada em `localStorage`, sem apagar o original antes da reconciliação.
+
+### Backup, importação e configurações
+- Exportar, importar (mesclagem idempotente), restaurar com confirmação digitada e reset explícito — tudo no servidor, auditado por usuário.
+- Preferências de interface (limite mensal padrão, ocultar valores) persistidas no servidor.
 
 ### Recursos adicionais
-- Ocultação de valores financeiros.
-- Atalhos de teclado.
-- Estados vazios e indicadores de carregamento.
-- Confirmações de ações e mensagens de feedback.
-- Interface responsiva.
-- Exportação de relatórios com indicadores, tabelas e gráficos.
+- Landing page pública, páginas legais e lista de espera.
+- Atalhos de teclado, estados vazios, confirmações e feedbacks, interface responsiva.
 
-> As funcionalidades são desenvolvidas gradualmente e podem passar por melhorias durante a evolução do projeto.
+## Tecnologias
 
-## Tecnologias utilizadas
-
-O Monevo utiliza tecnologias do ecossistema JavaScript para estruturar suas aplicações Front-End e Back-End.
-
-### Front-End
-
-| Tecnologia | Aplicação |
+| Camada | Tecnologias |
 |---|---|
-| HTML5 | Estrutura da aplicação |
-| CSS3 | Estilização e responsividade |
-| JavaScript | Lógica e funcionalidades |
-| React | Construção da interface |
-| Vite | Desenvolvimento e build |
-| Lucide React | Ícones da interface |
+| Front-end | React, Vite, JavaScript, CSS, Lucide React |
+| Back-end | Node.js, Express, Prisma ORM, Zod |
+| Banco de dados | PostgreSQL |
+| Integrações | brapi.dev (cotações), Banco Central do Brasil/SGS (CDI e benchmarks), Stripe (checkout em produção) |
+| Qualidade | Node test runner, Oxlint |
 
-### Back-End
-
-| Tecnologia | Aplicação |
-|---|---|
-| Node.js | Ambiente de execução |
-| Express.js | Construção da API REST |
-| Prisma ORM | Modelagem e acesso aos dados |
-
-### Banco de dados
-
-| Tecnologia | Aplicação |
-|---|---|
-| PostgreSQL | Banco de dados relacional |
-
-### Integrações e ferramentas
-
-- **Git e GitHub:** versionamento e gerenciamento do código.
-- **REST API:** comunicação entre cliente e servidor.
-- **brapi.dev:** consulta de dados de mercado para ativos compatíveis.
-- **Banco Central do Brasil (SGS):** consulta de indicadores econômicos.
-- **Excel (XLSX):** geração de relatórios financeiros.
-
-## Arquitetura do projeto
-
-O Monevo está organizado em aplicações independentes, separando as responsabilidades de interface, servidor e persistência.
+## Arquitetura
 
 ```text
-Monevo/
-│
-├── frontend/
-│   ├── public/
-│   ├── src/
-│   │   ├── components/
-│   │   ├── context/
-│   │   ├── hooks/
-│   │   ├── pages/
-│   │   ├── services/
-│   │   └── ...
-│   └── package.json
-│
-├── backend/
-│   ├── prisma/
-│   ├── src/
-│   └── package.json
-│
-├── docs/
-│
-└── README.md
+nx-finance/
+├── frontend/            # React + Vite (landing, login e painel)
+│   └── src/
+│       ├── components/
+│       ├── context/
+│       ├── hooks/
+│       ├── pages/
+│       └── services/
+├── backend/             # API REST (Express + Prisma)
+│   ├── prisma/          # schema e migrations
+│   └── src/
+│       ├── controllers/
+│       ├── middleware/
+│       ├── routes/
+│       └── services/
+├── docs/                # documentação técnica
+└── scripts/             # scripts utilitários (dev)
 ```
 
-**Front-End:** responsável pela interface, interação com o usuário, visualização dos dados e experiência de utilização.
+- **Front-end:** interface, interação e visualização; consome a API REST com credenciais de sessão.
+- **Back-end:** API, regras de negócio (escopo por usuário, planos, recorrências, ledger de investimentos) e acesso ao banco.
+- **`localStorage`:** apenas preferências/backup local legado até a migração ser concluída — nunca é a fonte dos dados financeiros.
 
-**Back-End:** responsável pela API, processamento das requisições, regras de negócio e comunicação com o banco de dados.
+As rotas administrativas (`/api/maintenance`) exigem o header `X-Monevo-Admin: true`, origem loopback e sessão válida do usuário. A documentação técnica completa está em [`docs/arquitetura-e-operacoes.md`](docs/arquitetura-e-operacoes.md); o módulo de investimentos, em [`docs/investimentos.md`](docs/investimentos.md).
 
-**Banco de dados:** responsável pelo armazenamento persistente das informações financeiras.
-
-### Estado atual da arquitetura
-
-O frontend consome a API REST do backend, e o PostgreSQL é a fonte autoritativa dos dados financeiros (movimentações, categorias, orçamentos, metas, investimentos e contas recorrentes).
-
-O `localStorage` é usado apenas para:
-
-- preferências de interface (limite mensal padrão, ocultar valores);
-- cache de cotações/CDI de serviços externos;
-- a cópia legada dos dados financeiros, mantida até que o usuário conclua e reconcilie a migração em Configurações.
-
-A migração dos dados locais é explícita, idempotente e não apaga a cópia local antes da reconciliação. Backup, importação, restauração e reset operam no servidor por meio das rotas `/api/maintenance`.
-
-A API roda por padrão em `127.0.0.1:3001` (configurável por `HOST`/`PORT`). As rotas administrativas exigem o header `X-Monevo-Admin: true` e origem loopback. A documentação técnica completa (arquitetura, fluxos de migração/backup, endpoints administrativos, riscos de segurança e comandos) está em [`docs/arquitetura-e-operacoes.md`](docs/arquitetura-e-operacoes.md). O módulo de investimentos está detalhado em [`docs/investimentos.md`](docs/investimentos.md).
-
-## Interface e identidade visual
-
-O Monevo utiliza uma identidade visual baseada em tema escuro, priorizando legibilidade, organização e consistência entre as diferentes áreas da aplicação.
-
-Principais características:
-
-- Interface com tema escuro.
-- Componentes organizados em cards e painéis.
-- Azul para ações e elementos de destaque.
-- Verde para indicadores positivos e receitas.
-- Vermelho para despesas e alertas.
-- Cinza para informações secundárias.
-- Layout responsivo para diferentes tamanhos de tela.
-
-## Como executar o projeto
+## Como executar
 
 ### Pré-requisitos
 
-- Node.js (o projeto foi validado com Node 24)
-- npm
-- Git
+- Node.js (validado com Node 24) e npm
 - PostgreSQL em execução
 
 ### 1. Clonar e instalar
 
 ```bash
 git clone <URL_DO_REPOSITORIO>
-cd Monevo
+cd nx-finance
 npm run install:all
 ```
 
 ### 2. Configurar o ambiente
 
-- `backend/.env`: defina `DATABASE_URL` (obrigatório). Opcionais: `PORT`, `HOST`, `BRAPI_TOKEN`, `CORS_ORIGINS`, `MAINTENANCE_ALLOW_REMOTE`.
-- `frontend/.env`: opcional, `VITE_API_URL=http://localhost:3001/api`.
+Copie os exemplos:
 
-Arquivos `.env` não devem ser versionados. O exemplo está em `.env.example`.
+```bash
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
+```
+
+No `backend/.env`, o essencial:
+
+- `DATABASE_URL` (obrigatório)
+- `AUTH_MODE=required` (padrão; exige sessão) — ou `legacy_local` **somente em desenvolvimento**, com `LEGACY_LOCAL_USER_ID` de um usuário existente no banco
+- Opcionais: `PORT`/`HOST`, `APP_ORIGIN`, `BRAPI_TOKEN`, `CORS_ORIGINS`, variáveis OIDC (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`) para Google, `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` para checkout, `MAINTENANCE_ALLOW_REMOTE`/`MAINTENANCE_ADMIN_TOKEN`
+
+No `frontend/.env`, apenas `VITE_API_URL` (padrão já é `http://localhost:3001/api`).
 
 ### 3. Preparar o banco
 
@@ -243,124 +160,59 @@ Arquivos `.env` não devem ser versionados. O exemplo está em `.env.example`.
 npm run db:migrate
 ```
 
+Se o Prisma Client ainda não tiver sido gerado no seu ambiente, rode antes `npm --prefix backend run db:generate`.
+
 ### 4. Iniciar
 
-Na raiz:
-
 ```bash
 npm run dev
 ```
 
-No Windows (PowerShell), o mesmo comando:
+Backend e frontend sobem juntos (`http://127.0.0.1:3001` e `http://localhost:5173`), com encerramento simultâneo no `Ctrl+C`. Alternativa manual: `npm run dev` dentro de `backend/` e de `frontend/`, em dois terminais.
 
-```powershell
-npm run dev
-```
-
-O comando inicia backend e frontend juntos, exibe os endereços (`http://localhost:5173` e `http://127.0.0.1:3001/api`), avisa se o PostgreSQL estiver indisponível e encerra ambos com `Ctrl+C`.
-
-Alternativa manual (dois terminais):
-
-```bash
-cd backend && npm run dev
-cd frontend && npm run dev
-```
-
-### Backup e restauração
-
-Em Configurações:
-
-- **Exportar dados:** baixa um JSON com todas as entidades do servidor e as preferências locais.
-- **Importar dados:** mescla um backup ao servidor (idempotente).
-- **Restaurar:** substitui todos os dados; exige digitar `SUBSTITUIR` e permite baixar o backup atual antes.
-- **Apagar tudo:** reset explícito do servidor, com confirmação.
-
-A cópia legada no `localStorage` nunca é apagada automaticamente.
+Crie sua conta na tela de login e, se houver dados legados no navegador, conclua a migração pelo assistente em Configurações.
 
 ## Testes e qualidade
 
 Na raiz:
 
 ```bash
-npm test   # frontend + backend
-npm run lint
-npm run build
+npm test        # frontend + backend
+npm run lint    # Oxlint no frontend
+npm run build   # build de produção do frontend
 ```
 
-Ou individualmente:
+No backend, `npm run test:unit` roda apenas os testes sem banco. A suíte completa de integração exige um PostgreSQL de teste: o `DATABASE_URL` deve apontar para um banco terminado em `_test` (ou `ALLOW_TEST_DB_MUTATION=1` explícito) — a suíte se recusa a rodar contra o banco principal sem isso. Apenas registros descartáveis são criados e removidos; fluxos destrutivos (`replace`/`reset`) são testados dentro de transações revertidas.
 
-```bash
-cd frontend
-npm test
-npm run lint
-npm run build
-
-cd ../backend
-npm test
-```
-
-- **Testes:** verificam comportamentos e regras da aplicação.
-- **Lint:** identifica problemas e inconsistências no código.
-- **Build:** verifica a compilação da aplicação para produção.
-- **Testes de integração do backend:** exercitam as regras de domínio e a importação contra o PostgreSQL configurado, criando e removendo apenas registros descartáveis. Os fluxos destrutivos de `replace`/`reset` são testados dentro de transações revertidas.
-
-O smoke test opcional frontend → backend (requer a API em execução) fica em `frontend/tests/integration/backend-smoke.mjs` e roda a partir de `frontend/`:
+Smoke test opcional frontend → backend (requer a API em execução), a partir de `frontend/`. Com `AUTH_MODE=required`, informe um cookie de sessão válido em `MONEVO_SESSION_COOKIE`:
 
 ```bash
 node tests/integration/backend-smoke.mjs
 ```
 
-## Objetivos de desenvolvimento
+### Análise de segurança com Strix
 
-O Monevo também funciona como um ambiente prático para aprofundar conhecimentos em desenvolvimento Full Stack.
+O Strix executa testes de penetração com agentes de IA. Instale o CLI conforme o [guia oficial](https://github.com/usestrix/strix#-quick-start), mantenha o Docker em execução e configure `STRIX_LLM` e `LLM_API_KEY` no ambiente. Depois, execute:
 
-Entre os principais objetivos estão:
+```bash
+npm run security:scan
+```
 
-- Aprimorar conhecimentos em React e JavaScript.
-- Desenvolver interfaces responsivas e acessíveis.
-- Aplicar boas práticas de arquitetura Front-End.
-- Construir APIs REST com Node.js e Express.
-- Trabalhar com PostgreSQL e modelagem relacional.
-- Utilizar Prisma ORM para acesso aos dados.
-- Implementar autenticação e controle de acesso.
-- Desenvolver regras de negócio para operações financeiras.
-- Integrar serviços e APIs externas.
-- Aplicar boas práticas de versionamento, testes e manutenção.
-
-## Próximas etapas
-
-O desenvolvimento segue uma evolução incremental, com foco na conclusão da arquitetura Full Stack.
-
-- [x] Estrutura inicial do Front-End.
-- [x] Dashboard e gerenciamento financeiro.
-- [x] Gerenciamento de categorias personalizadas.
-- [x] Contas recorrentes com valores variáveis.
-- [x] Exportação de relatórios em Excel.
-- [x] Estrutura inicial do Back-End.
-- [x] Integração entre Front-End e Back-End.
-- [x] Persistência centralizada no PostgreSQL.
-- [ ] Implementação de autenticação.
-- [x] Validação e tratamento de dados na API.
-- [x] Testes de integração.
-- [ ] Melhorias contínuas de segurança e desempenho.
+O comando faz uma varredura rápida nos diretórios `backend/` e `frontend/`. Os relatórios ficam em `strix_runs/`, ignorado pelo Git. Para testar uma aplicação implantada, use apenas uma instância sua, autorizada e isolada, sem dados reais de produção.
 
 ## Status
 
-**Versão estável para uso pessoal local.**
+**Versão estável.**
 
-O frontend e o backend estão integrados, o PostgreSQL é a fonte dos dados financeiros e os fluxos principais estão implementados e testados. A autenticação multiusuário permanece como evolução futura; por padrão a API escuta apenas em `127.0.0.1`.
+Autenticação multiusuário, isolamento de dados por usuário, planos com limites, recorrências, investimentos com ledger próprio, backup/importação/reset no servidor e suítes automatizadas de frontend e backend estão implementados e testados. Por padrão a API escuta apenas em `127.0.0.1`.
 
 ---
 
 <p align="center">
-  <strong>Desenvolvido por Thierry Barreto</strong>
+  <strong>Desenvolvido por Thierry Barreto</strong><br>
+  <sub>Estudante de Análise e Desenvolvimento de Sistemas · Desenvolvedor Full Stack em formação</sub>
 </p>
 
 <p align="center">
-  Estudante de Análise e Desenvolvimento de Sistemas<br>
-  Desenvolvedor Full Stack em formação
-</p>
-
-<p align="center">
-  <sub>Monevo — Your Money. Your Control.</sub>
+  <sub>NX FINANCE — Suas finanças em reais, sem arredondamentos nem planilhas quebradas.</sub>
 </p>

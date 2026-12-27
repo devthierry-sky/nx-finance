@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import * as transactionService from '../services/transactionService.js'
+import { parseTransactionPagination } from '../lib/transactionPagination.js'
+import { ScopingError } from '../lib/scoping.js'
 
 const dateSchema = z.string().regex(
   /^\d{4}-\d{2}-\d{2}$/,
@@ -33,7 +35,14 @@ const transactionSchema = z.object({
   investmentId: z.string().uuid().nullable().optional()
 })
 
-function handleError(error, res, action) {
+export function handleError(error, res, action) {
+  if (error instanceof ScopingError) {
+    const status = error.statusCode === 401 ? 401 : 404
+    return res.status(status).json({
+      error: status === 401 ? 'Autenticação necessária.' : 'Movimentação não encontrada.'
+    })
+  }
+
   if (error.message === 'INVALID_CATEGORY') {
     return res.status(400).json({
       error: 'Categoria inexistente ou incompatível com o tipo de movimentação.'
@@ -93,8 +102,15 @@ function handleError(error, res, action) {
 }
 
 export async function getAll(req, res) {
+  const pagination = parseTransactionPagination(req.query)
+  if (!pagination.success) {
+    return res.status(400).json({
+      error: 'Parâmetros de paginação inválidos. Informe page e pageSize inteiros positivos; pageSize deve ser no máximo 100.'
+    })
+  }
+
   try {
-    const transactions = await transactionService.getAllTransactions()
+    const transactions = await transactionService.getAllTransactions(req.auth, pagination.data)
     return res.status(200).json(transactions)
   } catch (error) {
     return handleError(error, res, 'Erro ao buscar movimentações.')
@@ -103,7 +119,7 @@ export async function getAll(req, res) {
 
 export async function getById(req, res) {
   try {
-    const transaction = await transactionService.getTransactionById(req.params.id)
+    const transaction = await transactionService.getTransactionById(req.params.id, req.auth)
 
     if (!transaction) {
       return res.status(404).json({ error: 'Movimentação não encontrada.' })
@@ -126,7 +142,7 @@ export async function create(req, res) {
   }
 
   try {
-    const transaction = await transactionService.createTransaction(validation.data)
+    const transaction = await transactionService.createTransaction(validation.data, req.auth)
     return res.status(201).json(transaction)
   } catch (error) {
     return handleError(error, res, 'Erro ao criar movimentação.')
@@ -146,7 +162,8 @@ export async function update(req, res) {
   try {
     const transaction = await transactionService.updateTransaction(
       req.params.id,
-      validation.data
+      validation.data,
+      req.auth
     )
 
     return res.status(200).json(transaction)
@@ -157,7 +174,7 @@ export async function update(req, res) {
 
 export async function remove(req, res) {
   try {
-    await transactionService.deleteTransaction(req.params.id)
+    await transactionService.deleteTransaction(req.params.id, req.auth)
 
     return res.status(200).json({
       message: 'Movimentação excluída com sucesso.'

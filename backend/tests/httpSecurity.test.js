@@ -7,11 +7,21 @@ import {
   createRateLimiter,
   requireMaintenanceAccess
 } from '../src/middleware/security.js'
+import { prepareIntegrationTest, testActor } from './helpers.js'
+import { createSession } from '../src/services/authSessionService.js'
 
 let server
 let baseUrl
+let sessionCookie
 
 before(async () => {
+  await prepareIntegrationTest()
+  const { token } = await createSession({
+    db: prisma,
+    userId: testActor.userId,
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000)
+  })
+  sessionCookie = `nx_session=${token}`
   server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')
   baseUrl = `http://127.0.0.1:${server.address().port}`
@@ -19,6 +29,7 @@ before(async () => {
 
 after(async () => {
   await new Promise(resolve => server.close(resolve))
+  await prisma.userSession.deleteMany({ where: { userId: testActor.userId } })
   await prisma.$disconnect()
 })
 
@@ -33,19 +44,28 @@ function fakeResponse() {
   }
 }
 
-test('manutenção exige header administrativo', async () => {
+test('manutenção exige sessão de usuário', async () => {
   const response = await fetch(`${baseUrl}/api/maintenance/export`)
-  assert.equal(response.status, 403)
+  if ((process.env.AUTH_MODE || 'required') === 'legacy_local') return
+  assert.equal(response.status, 401)
 })
 
-test('manutenção com header e origem loopback exporta o snapshot', async () => {
+test('manutenção com sessão exporta o snapshot', async () => {
   const response = await fetch(`${baseUrl}/api/maintenance/export`, {
-    headers: { 'X-Monevo-Admin': 'true' }
+    headers: { Cookie: sessionCookie }
   })
   assert.equal(response.status, 200)
   const body = await response.json()
   assert.equal(body.version, 2)
   assert.ok(Array.isArray(body.categories))
+})
+
+test('manutenção sem sessão é recusada em AUTH_MODE=required', async () => {
+  if ((process.env.AUTH_MODE || 'required') === 'legacy_local') return
+  const response = await fetch(`${baseUrl}/api/maintenance/export`, {
+    headers: {}
+  })
+  assert.equal(response.status, 401)
 })
 
 test('CORS libera localhost e não libera origem externa', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+﻿import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   ArrowRight,
@@ -45,6 +45,18 @@ function buildCommands({ onNavigate, onAction, hideValues }) {
 }
 
 export function CommandPalette({ isOpen, onClose, onNavigate, onAction, hideValues }) {
+  if (!isOpen) return null
+  return (
+    <CommandPaletteDialog
+      onClose={onClose}
+      onNavigate={onNavigate}
+      onAction={onAction}
+      hideValues={hideValues}
+    />
+  )
+}
+
+function CommandPaletteDialog({ onClose, onNavigate, onAction, hideValues }) {
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef(null)
@@ -64,19 +76,11 @@ export function CommandPalette({ isOpen, onClose, onNavigate, onAction, hideValu
   }, [commands, query])
 
   useEffect(() => {
-    if (!isOpen) return
-    setQuery('')
-    setActiveIndex(0)
     const timer = setTimeout(() => inputRef.current?.focus(), 0)
     return () => clearTimeout(timer)
-  }, [isOpen])
+  }, [])
 
   useEffect(() => {
-    setActiveIndex(0)
-  }, [query])
-
-  useEffect(() => {
-    if (!isOpen) return undefined
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -85,14 +89,12 @@ export function CommandPalette({ isOpen, onClose, onNavigate, onAction, hideValu
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
+  }, [onClose])
 
   useEffect(() => {
     const active = listRef.current?.querySelector('.command-item.active')
     active?.scrollIntoView({ block: 'nearest' })
   }, [activeIndex])
-
-  if (!isOpen) return null
 
   const run = (command) => {
     onClose()
@@ -100,6 +102,20 @@ export function CommandPalette({ isOpen, onClose, onNavigate, onAction, hideValu
   }
 
   const handleKeyDown = (event) => {
+    if (event.key === 'Tab') {
+      const dialog = inputRef.current?.closest('[role="dialog"]')
+      const focusable = [...(dialog?.querySelectorAll('button:not([disabled]), input:not([disabled])') ?? [])]
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last?.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first?.focus()
+      }
+      return
+    }
     if (event.key === 'ArrowDown') {
       event.preventDefault()
       setActiveIndex(index => Math.min(index + 1, filtered.length - 1))
@@ -121,6 +137,7 @@ export function CommandPalette({ isOpen, onClose, onNavigate, onAction, hideValu
         role="dialog"
         aria-modal="true"
         aria-label="Paleta de comandos"
+        onKeyDown={handleKeyDown}
         onClick={event => event.stopPropagation()}
       >
         <div className="command-input-row">
@@ -130,9 +147,15 @@ export function CommandPalette({ isOpen, onClose, onNavigate, onAction, hideValu
             className="command-input"
             placeholder="Buscar páginas ou ações…"
             value={query}
-            onChange={event => setQuery(event.target.value)}
-            onKeyDown={handleKeyDown}
+            onChange={event => {
+              setQuery(event.target.value)
+              setActiveIndex(0)
+            }}
+            role="combobox"
             aria-label="Buscar comandos"
+            aria-autocomplete="list"
+            aria-expanded="true"
+            aria-haspopup="listbox"
             aria-controls="command-list"
             aria-activedescendant={filtered[activeIndex]?.id}
           />
@@ -147,10 +170,10 @@ export function CommandPalette({ isOpen, onClose, onNavigate, onAction, hideValu
               const Icon = command.icon
               return (
                 <li key={command.id}>
-                  <button
-                    type="button"
+                  <div
                     id={command.id}
                     role="option"
+                    tabIndex={-1}
                     aria-selected={index === activeIndex}
                     className={`command-item ${index === activeIndex ? 'active' : ''}`}
                     onMouseEnter={() => setActiveIndex(index)}
@@ -159,7 +182,7 @@ export function CommandPalette({ isOpen, onClose, onNavigate, onAction, hideValu
                     <Icon size={16} strokeWidth={2} aria-hidden="true" />
                     <span>{command.label}</span>
                     {index === activeIndex && <ArrowRight size={14} className="command-arrow" aria-hidden="true" />}
-                  </button>
+                  </div>
                 </li>
               )
             })

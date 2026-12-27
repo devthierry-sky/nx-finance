@@ -34,6 +34,16 @@ function DashboardPeriodToolbar({ month, onChange }) {
       </div>
 
       <div className="dashboard-period-controls">
+        {!isCurrentMonth && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm period-current-button"
+            onClick={() => onChange?.(currentMonth)}
+          >
+            Mês atual
+          </button>
+        )}
+
         <button
           type="button"
           className="period-nav-button"
@@ -56,15 +66,6 @@ function DashboardPeriodToolbar({ month, onChange }) {
           <ChevronRight size={17} strokeWidth={2} aria-hidden="true" />
         </button>
 
-        {!isCurrentMonth && (
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm period-current-button"
-            onClick={() => onChange?.(currentMonth)}
-          >
-            Mês atual
-          </button>
-        )}
       </div>
     </div>
   )

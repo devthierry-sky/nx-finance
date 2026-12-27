@@ -14,10 +14,10 @@ import maintenanceRoutes from './routes/maintenanceRoutes.js'
 import authRoutes from './routes/authRoutes.js'
 import waitlistRoutes from './routes/waitlistRoutes.js'
 import billingRoutes from './routes/billingRoutes.js'
+import { webhookHandler } from './controllers/billingController.js'
 import { requireAuth } from './middleware/auth.js'
 import {
   createRateLimiter,
-  requireMaintenanceAccess,
   securityHeaders
 } from './middleware/security.js'
 
@@ -52,19 +52,34 @@ app.use(cors({
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   credentials: true,
-  allowedHeaders: ['Content-Type', 'Accept', 'X-NX-CSRF', 'X-Monevo-Admin', 'X-Monevo-Admin-Token']
+  allowedHeaders: ['Content-Type', 'Accept', 'X-NX-CSRF']
+}))
+// Explicit preflight response for authenticated application requests.
+app.options(/.*/, cors({
+  origin(origin, callback) { callback(null, isAllowedOrigin(origin)) },
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  credentials: true,
+  allowedHeaders: ['Content-Type', 'Accept', 'X-NX-CSRF']
 }))
 
 const apiLimiter = createRateLimiter({ windowMs: 60_000, max: 300 })
 const maintenanceLimiter = createRateLimiter({ windowMs: 60_000, max: 20 })
 
-// Manutenção usa limite de corpo maior e exige header administrativo.
+// Stripe exige o corpo HTTP original para validar a assinatura do webhook.
+app.post(
+  '/api/billing/webhook/:provider',
+  express.raw({ type: 'application/json', limit: '1mb' }),
+  apiLimiter,
+  webhookHandler
+)
+
+// Manutenção usa limite de corpo maior e exige sessão autenticada.
 // Precisa ser montada antes do parser global (limite menor).
 app.use(
   '/api/maintenance',
   express.json({ limit: '10mb' }),
   maintenanceLimiter,
-  requireMaintenanceAccess,
+  requireAuth,
   maintenanceRoutes
 )
 
@@ -92,7 +107,7 @@ app.get('/api/health', async (req, res) => {
 
     res.status(200).json({
       status: 'ok',
-      message: 'Monevo API is running',
+      message: 'NX FINANCE API is running',
       database: 'connected'
     })
   } catch (error) {

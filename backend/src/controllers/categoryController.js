@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import * as categoryService from '../services/categoryService.js'
+import { ScopingError } from '../lib/scoping.js'
 
 const categorySchema = z.object({
   name: z.string().trim().min(1, 'O nome é obrigatório').max(50),
@@ -12,7 +13,7 @@ const reassignSchema = z.object({
   targetId: z.string().min(1).nullable().optional()
 })
 
-function handleError(error, res, action) {
+export function handleError(error, res, action) {
   if (error instanceof categoryService.CategoryError) {
     return res.status(error.statusCode ?? 400).json({
       error: error.message,
@@ -25,13 +26,20 @@ function handleError(error, res, action) {
     return res.status(404).json({ error: 'Categoria não encontrada.' })
   }
 
+  if (error instanceof ScopingError) {
+    const status = error.statusCode === 401 ? 401 : 404
+    return res.status(status).json({
+      error: status === 401 ? 'Autenticação necessária.' : 'Categoria não encontrada.'
+    })
+  }
+
   console.error(error)
   return res.status(500).json({ error: action })
 }
 
 export async function getAll(req, res) {
   try {
-    const categories = await categoryService.getAllCategories()
+    const categories = await categoryService.getAllCategories(req.auth)
     return res.status(200).json(categories)
   } catch (error) {
     return handleError(error, res, 'Erro ao buscar categorias.')
@@ -40,7 +48,7 @@ export async function getAll(req, res) {
 
 export async function getById(req, res) {
   try {
-    const category = await categoryService.getCategoryById(req.params.id)
+    const category = await categoryService.getCategoryById(req.params.id, req.auth)
 
     if (!category) {
       return res.status(404).json({ error: 'Categoria não encontrada.' })
@@ -63,7 +71,7 @@ export async function create(req, res) {
   }
 
   try {
-    const category = await categoryService.createCategory(validation.data)
+    const category = await categoryService.createCategory(validation.data, req.auth)
     return res.status(201).json(category)
   } catch (error) {
     return handleError(error, res, 'Erro ao criar categoria.')
@@ -83,7 +91,8 @@ export async function update(req, res) {
   try {
     const category = await categoryService.updateCategory(
       req.params.id,
-      validation.data
+      validation.data,
+      req.auth
     )
 
     return res.status(200).json(category)
@@ -105,6 +114,7 @@ export async function reassign(req, res) {
   try {
     const result = await categoryService.deleteCategory(
       req.params.id,
+      req.auth,
       validation.data.targetId ?? null
     )
 
@@ -116,7 +126,7 @@ export async function reassign(req, res) {
 
 export async function remove(req, res) {
   try {
-    const result = await categoryService.deleteCategory(req.params.id)
+    const result = await categoryService.deleteCategory(req.params.id, req.auth)
 
     return res.status(200).json({
       message: 'Categoria excluída com sucesso.',

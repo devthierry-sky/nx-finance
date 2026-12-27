@@ -42,7 +42,7 @@ export async function getQuote(ticker, { force = false } = {}) {
  * Atualiza cotações apenas dos investimentos do actor.
  */
 export async function refreshQuotesForActor(actor, { force = true } = {}) {
-  const userId = assertActor(actor)
+  assertActor(actor)
   const investments = await prisma.investment.findMany({
     where: ownerWhere(actor, { ticker: { not: null } }),
     orderBy: { name: 'asc' }
@@ -404,7 +404,7 @@ export function getQuoteRefreshStatus() {
  * Registra última tentativa, último sucesso e último erro.
  */
 export async function runUserQuoteRefresh(actor, { force = false, source = 'manual' } = {}) {
-  const userId = assertActor(actor)
+  const { userId } = assertActor(actor)
 
   if (refreshPromise && refreshPromise._userId === userId) {
     return {

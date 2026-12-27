@@ -73,7 +73,7 @@ test('preferências locais só mudam depois do sucesso no servidor', async () =>
   )
 })
 
-test('merge envia header administrativo e aplica settings após sucesso', async () => {
+test('merge usa autenticação da sessão e aplica settings após sucesso', async () => {
   const calls = installFetchMock(call =>
     call.url.endsWith('/maintenance/import') ? { mode: 'merge' } : {}
   )
@@ -86,7 +86,7 @@ test('merge envia header administrativo e aplica settings após sucesso', async 
   assert.equal(result.imported, true)
   const post = calls.find(call => call.method === 'POST')
   assert.ok(post.url.endsWith('/maintenance/import'))
-  assert.equal(post.headers['X-Monevo-Admin'], 'true')
+  assert.equal(post.headers['X-Monevo-Admin'], undefined)
   assert.equal(post.body.mode, 'merge')
   assert.deepEqual(
     JSON.parse(localStorage.getItem(SETTINGS_KEY)),
@@ -94,7 +94,7 @@ test('merge envia header administrativo e aplica settings após sucesso', async 
   )
 })
 
-test('reset envia confirmação e header administrativo', async () => {
+test('reset envia confirmação com autenticação da sessão', async () => {
   const calls = installFetchMock(() => ({ message: 'ok' }))
 
   await resetServerData()
@@ -103,7 +103,7 @@ test('reset envia confirmação e header administrativo', async () => {
   assert.equal(calls[0].method, 'POST')
   assert.ok(calls[0].url.endsWith('/maintenance/reset'))
   assert.deepEqual(calls[0].body, { confirmation: 'APAGAR' })
-  assert.equal(calls[0].headers['X-Monevo-Admin'], 'true')
+  assert.equal(calls[0].headers['X-Monevo-Admin'], undefined)
 })
 
 test('backup com entidades de investimento envia os novos campos ao servidor', async () => {
@@ -153,5 +153,5 @@ test('buildBackup usa a exportação do servidor e anexa as preferências locais
   assert.deepEqual(backup.categories, [{ id: 'c1' }])
   assert.deepEqual(backup.recurringBillOccurrences, [{ id: 'o1' }])
   assert.deepEqual(backup.settings, { monthlyLimit: 1500 })
-  assert.equal(calls[0].headers['X-Monevo-Admin'], 'true')
+  assert.equal(calls[0].headers['X-Monevo-Admin'], undefined)
 })

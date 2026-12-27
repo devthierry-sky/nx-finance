@@ -28,7 +28,7 @@ PostgreSQL
 - cancelamento é propagado como `AbortError` (ignorado pelas telas);
 - erros viram `ApiError` com `status`, `details`, `field` e `code`;
 - entende os formatos `{ error }` e `{ message }` do backend;
-- operações administrativas enviam `X-Monevo-Admin: true`.
+- Operações de manutenção usam sessão autenticada do usuário e timeout de 120 s para backups grandes.
 
 Datas trafegam como `YYYY-MM-DD` (colunas `DATE`); valores monetários como `Number` derivado de `Decimal`.
 
@@ -63,12 +63,12 @@ Camadas: `routes → controllers (Zod) → services (Prisma) → PostgreSQL`.
 ### Segurança local
 
 - `server.js` escuta em `HOST` (padrão `127.0.0.1`).
-- CORS permite `localhost`/`127.0.0.1` (qualquer porta) e origens de `CORS_ORIGINS`; origens externas não recebem cabeçalhos CORS.
+- CORS permite `localhost`/`127.0.0.1` (qualquer porta) e origens exatas de `CORS_ORIGINS`; origens não permitidas não recebem cabeçalhos CORS. CORS restringe navegadores, mas não autentica nem bloqueia clientes fora do navegador.
 - Corpo JSON: 1 MB no geral, 10 MB em `/api/maintenance`.
 - Rate limit em memória: 300 req/min na API, 20 req/min em manutenção.
 - `X-Powered-By` desabilitado; `nosniff`, `DENY` e `no-store`.
 - JSON malformado/payload grande retorna JSON, sem stack trace.
-- Rotas administrativas exigem `X-Monevo-Admin: true` **e** origem loopback (salvo `MAINTENANCE_ALLOW_REMOTE=true`).
+- As rotas `/api/maintenance` exigem sessão autenticada e restringem os dados ao usuário da sessão.
 - Recurring payment/amount, exclusão de movimentação vinculada, reatribuição de categorias e importação usam transações; operações read-modify-write usam `Serializable` com retry.
 
 ## 5. Modelo de dados
@@ -105,33 +105,33 @@ Se a reconciliação falhar após importação bem-sucedida, o status é gravado
 
 Backups vazios não podem ser usados em modo `replace`.
 
-## 8. Endpoints administrativos
+## 8. Endpoints de manutenção
 
 | Método | Rota | Proteção |
 |---|---|---|
-| GET | `/api/maintenance/export` | header administrativo + loopback + rate limit |
-| POST | `/api/maintenance/import` | idem; `replace` exige `confirmation: "SUBSTITUIR"` |
-| POST | `/api/maintenance/reset` | idem; exige `confirmation: "APAGAR"` |
+| GET | `/api/maintenance/export` | Sessão autenticada + rate limit; exporta somente os dados da conta atual |
+| POST | `/api/maintenance/import` | Sessão autenticada + CSRF + rate limit; `replace` exige `confirmation: "SUBSTITUIR"` |
+| POST | `/api/maintenance/reset` | Sessão autenticada + CSRF + rate limit; exige `confirmation: "APAGAR"` |
 
-## 9. Riscos de segurança ainda existentes
+## 9. Segurança
 
-- **Sem autenticação/autorização.** Para produção seriam necessários login, sessão/JWT, ownership por usuário, autorização por recurso, CSRF, HTTPS e rate limit por identidade.
-- **A restrição de loopback assume acesso direto à API.** Se um proxy reverso local (nginx/Caddy) for colocado na frente, todas as requisições chegam como `127.0.0.1` e o header administrativo (constante do frontend) deixa de ser uma barreira. Não exponha a API por proxy sem autenticação real.
+As rotas de manutenção usam a sessão da aplicação e escopo por usuário. Operações que alteram dados exigem proteção CSRF. Em produção, configure HTTPS e as origens exatas em `CORS_ORIGINS`.
+
 - CORS local libera qualquer porta de `localhost` (adequado ao desenvolvimento).
 - Rate limit em memória não é compartilhado entre processos.
-- Se `HOST=0.0.0.0` for usado, a API fica exposta na rede (operações administrativas continuam restritas a loopback, salvo override).
+- Headers de segurança incluem CSP restritiva e, em produção (`NODE_ENV=production`), HSTS.
 - Dependências restantes do backend com advisories são de CLI/dev (Prisma CLI, nodemon); o frontend está sem vulnerabilidades no `npm audit`.
 
 ## 10. Limitações conhecidas
 
 - Update no frontend faz GET + PUT; em duas abas simultâneas vale a última escrita.
-- Não há paginação nas listagens.
+- A paginação de movimentações é opt-in (`page`/`pageSize`); as demais listagens não paginam.
 - O estado de filtros/mês das páginas é perdido ao navegar entre páginas.
 - Preferências locais se limitam ao limite mensal padrão e à ocultação de valores; não há tema claro nem conversão de moeda.
 - `Investment.amount` é a posição inicial persistida; aportes vinculados são somados para exibição.
 - A FK de `Transaction.recurringBillId` usa `SET NULL`, enquanto a CHECK exige o par conta/data consistente: exclusões de contas recorrentes devem passar pelo serviço (`deleteRecurringBill` limpa os dois campos). Exclusões diretas no banco podem violar a CHECK.
 - Migrations com índices/CHECKs únicos foram aplicadas após verificação de ausência de duplicatas; em outro ambiente, faça backup e saneie os dados antes de `migrate deploy`.
-- O adaptador `@prisma/adapter-pg` emite um aviso de depreciação do `pg` sob concorrência; é interno da dependência e não afeta os resultados.
+- O `@prisma/adapter-pg` 7.10 emite `DeprecationWarning` do `pg` (`client.query()` concorrente na transação) em operações com múltiplas relações dentro de transação interativa — bug upstream conhecido (#29407), corrigido no Prisma 8, mas ainda sem adapter-pg 8 estável publicado. Não afeta resultados; o código mantém chamadas sequenciais em `tx` (nunca `Promise.all` no cliente da transação). Reavaliar o upgrade de major quando o adapter estável sair.
 
 ## 11. Como rodar localmente (Windows)
 
@@ -167,6 +167,7 @@ npm run lint
 npm run build
 
 # smoke opcional com a API rodando (cria e remove registros descartáveis)
+# em AUTH_MODE=required, defina antes: $env:MONEVO_SESSION_COOKIE = 'nx_session=<token>'
 node tests/integration/backend-smoke.mjs
 
 # backend (requer PostgreSQL configurado)

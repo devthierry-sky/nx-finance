@@ -1,7 +1,5 @@
-import {
-  createContext,
+﻿import {
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -9,22 +7,13 @@ import {
 } from 'react'
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'
 import { ConfirmDialog } from './Modal'
-
-const FeedbackContext = createContext(null)
+import { FeedbackContext } from './feedbackContext'
 
 const TOAST_ICONS = {
   success: CheckCircle2,
   error: AlertTriangle,
   warning: AlertTriangle,
   info: Info
-}
-
-export function useFeedback() {
-  const context = useContext(FeedbackContext)
-  if (!context) {
-    throw new Error('useFeedback deve ser usado dentro de FeedbackProvider')
-  }
-  return context
 }
 
 function Toast({ toast, onDismiss }) {

@@ -92,7 +92,7 @@ export async function getRecurringBillById(actor, id) {
 
 // Criar conta recorrente do actor
 export async function createRecurringBill(actor, data) {
-  const userId = assertActor(actor)
+  const { userId } = assertActor(actor)
   await validateCategory(actor, data.categoryId)
 
   const bill = await prisma.recurringBill.create({
@@ -116,7 +116,7 @@ export async function createRecurringBill(actor, data) {
 
 // Atualizar conta recorrente do actor
 export async function updateRecurringBill(actor, id, data) {
-  const userId = assertActor(actor)
+  const { userId } = assertActor(actor)
   await validateCategory(actor, data.categoryId)
 
   return withSerializableRetry(async tx => {

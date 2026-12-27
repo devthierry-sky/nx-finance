@@ -3,6 +3,19 @@ const API_URL = (
 ).replace(/\/+$/, '')
 
 const DEFAULT_TIMEOUT_MS = 30000
+const UNAUTHORIZED_EVENT = 'nx-finance:unauthorized'
+
+function notifyUnauthorized(endpoint, status, code) {
+  if (typeof globalThis.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') {
+    return
+  }
+
+  globalThis.dispatchEvent(
+    new CustomEvent(UNAUTHORIZED_EVENT, {
+      detail: { endpoint, status, code }
+    })
+  )
+}
 
 export class ApiError extends Error {
   constructor(message, { status = 0, details = null, field = null, code = null } = {}) {
@@ -57,14 +70,18 @@ async function request(endpoint, options = {}) {
     timeoutMs = DEFAULT_TIMEOUT_MS
   } = options
 
+  const normalizedMethod = String(method).toUpperCase()
+  const isSafeMethod = ['GET', 'HEAD', 'OPTIONS'].includes(normalizedMethod)
   const requestSignal = createRequestSignal(signal, timeoutMs)
   let response
 
   try {
     response = await fetch(`${API_URL}${endpoint}`, {
-      method,
+      method: normalizedMethod,
+      credentials: 'include',
       headers: {
         Accept: 'application/json',
+        ...(!isSafeMethod ? { 'X-NX-CSRF': '1' } : {}),
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...headers
       },
@@ -99,16 +116,26 @@ async function request(endpoint, options = {}) {
         : details.formErrors?.[0]
       : null
 
+    const code = response.status === 401
+      ? 'UNAUTHENTICATED'
+      : (data?.code ?? null)
+
+    if (response.status === 401) {
+      notifyUnauthorized(endpoint, response.status, code)
+    }
+
     throw new ApiError(
       detailMessage ||
         data?.message ||
         data?.error ||
-        `Erro na requisição (${response.status}).`,
+        (response.status === 401
+          ? 'Sua sessão expirou. Entre novamente para continuar.'
+          : `Erro na requisição (${response.status}).`),
       {
         status: response.status,
         details,
         field: data?.field ?? null,
-        code: data?.code ?? null
+        code
       }
     )
   }
@@ -133,4 +160,4 @@ export const apiClient = {
     request(endpoint, { ...options, method: 'DELETE' })
 }
 
-export { API_URL }
+export { API_URL, UNAUTHORIZED_EVENT }

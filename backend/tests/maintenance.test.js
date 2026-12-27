@@ -7,11 +7,13 @@ import {
   exportSnapshot,
   MaintenanceError
 } from '../src/services/maintenanceService.js'
-import { unique } from './helpers.js'
+import { unique, testActor, prepareIntegrationTest } from './helpers.js'
 
 after(async () => {
   await prisma.$disconnect()
 })
+
+await prepareIntegrationTest()
 
 function buildPayload(suffix) {
   const categoryId = `test-cat-${suffix}`
@@ -80,27 +82,28 @@ function buildPayload(suffix) {
 
 async function cleanup(payload) {
   const { ids } = payload
+  const actor = testActor
   await prisma.transaction.deleteMany({
-    where: { id: { in: [ids.transactionId, ids.contributionId] } }
+    where: { userId: actor.userId, id: { in: [ids.transactionId, ids.contributionId] } }
   })
-  await prisma.budget.deleteMany({ where: { id: ids.budgetId } })
-  await prisma.goal.deleteMany({ where: { id: ids.goalId } })
-  await prisma.recurringBill.deleteMany({ where: { id: ids.billId } })
-  await prisma.investment.deleteMany({ where: { id: ids.investmentId } })
-  await prisma.category.deleteMany({ where: { id: ids.categoryId } })
+  await prisma.budget.deleteMany({ where: { id: ids.budgetId, userId: testActor.userId } })
+  await prisma.goal.deleteMany({ where: { id: ids.goalId, userId: testActor.userId } })
+  await prisma.recurringBill.deleteMany({ where: { id: ids.billId, userId: testActor.userId } })
+  await prisma.investment.deleteMany({ where: { id: ids.investmentId, userId: testActor.userId } })
+  await prisma.category.deleteMany({ where: { id: ids.categoryId, userId: testActor.userId } })
 }
 
 test('importação: primeira execução cria, segunda reutiliza/ignora (idempotente)', async () => {
   const built = buildPayload(unique('imp').replace(/[^a-z0-9-]/gi, '').slice(0, 40))
 
   try {
-    const first = await importSnapshot(built.payload)
+    const first = await importSnapshot(built.payload, { actor: testActor })
     assert.equal(first.categories.created, 1)
     assert.equal(first.transactions.created, 2)
     assert.equal(first.budgets.created, 1)
     assert.equal(first.goals.created, 1)
 
-    const second = await importSnapshot(built.payload)
+    const second = await importSnapshot(built.payload, { actor: testActor })
     assert.equal(second.categories.created, 0)
     assert.equal(second.categories.reused, 1)
     assert.equal(second.transactions.created, 0)
@@ -108,7 +111,7 @@ test('importação: primeira execução cria, segunda reutiliza/ignora (idempote
     assert.equal(second.budgets.created, 0)
     assert.equal(second.goals.created, 0)
 
-    assert.equal(await prisma.transaction.count({ where: { id: built.ids.transactionId } }), 1)
+    assert.equal(await prisma.transaction.count({ where: { userId: testActor.userId, id: built.ids.transactionId } }), 1)
   } finally {
     await cleanup(built)
   }
@@ -133,20 +136,20 @@ test('importação: vínculos inexistentes viram null com aviso, sem falhar', as
   })
 
   try {
-    const report = await importSnapshot(payload)
+    const report = await importSnapshot(payload, { actor: testActor })
     assert.equal(report.transactions.created, 1)
     assert.ok(report.warnings.length >= 2)
-    const stored = await prisma.transaction.findUnique({ where: { id: `test-orphan-${suffix}` } })
+    const stored = await prisma.transaction.findUnique({ where: { userId: testActor.userId, id: `test-orphan-${suffix}` } })
     assert.equal(stored.categoryId, null)
     assert.equal(stored.recurringBillId, null)
   } finally {
-    await prisma.transaction.deleteMany({ where: { id: `test-orphan-${suffix}` } })
+    await prisma.transaction.deleteMany({ where: { userId: testActor.userId, id: `test-orphan-${suffix}` } })
   }
 })
 
 test('importação: substituição exige confirmação explícita e payload inválido é rejeitado', async () => {
   await assert.rejects(
-    importSnapshot({ mode: 'replace', confirmation: 'no', data: validateImportPayload({ data: {} }) }),
+    importSnapshot({ mode: 'replace', confirmation: 'no', data: validateImportPayload({ data: {} }) }, { actor: testActor }),
     error => error instanceof MaintenanceError
   )
 
@@ -188,15 +191,15 @@ test('importação: erro no meio da transação faz rollback completo', async ()
     }
   })
 
-  await assert.rejects(importSnapshot(payload))
+  await assert.rejects(importSnapshot(payload, { actor: testActor }))
 
-  assert.equal(await prisma.category.findUnique({ where: { id: categoryId } }), null)
-  assert.equal(await prisma.transaction.findUnique({ where: { id: firstTransactionId } }), null)
-  assert.equal(await prisma.transaction.findUnique({ where: { id: invalidTransactionId } }), null)
+  assert.equal(await prisma.category.findUnique({ where: { userId: testActor.userId, id: categoryId } }), null)
+  assert.equal(await prisma.transaction.findUnique({ where: { id: firstTransactionId, userId: testActor.userId } }), null)
+  assert.equal(await prisma.transaction.findUnique({ where: { id: invalidTransactionId, userId: testActor.userId } }), null)
 })
 
 test('exportação: snapshot inclui todas as entidades e datas serializadas', async () => {
-  const snapshot = await exportSnapshot()
+  const snapshot = await exportSnapshot(testActor)
   assert.equal(snapshot.version, 2)
   for (const key of [
     'categories',
@@ -255,7 +258,7 @@ test('importação: merge preserva valores já existentes', async () => {
         investments: [{ id: investmentId, name: `Inv ${suffix}`, type: 'Renda Fixa', amount: 500, date: '2026-12-01' }],
         budgets: [{ id: budgetId, monthYear: '2026-12', categoryId, limit: 400 }]
       }
-    }))
+    }), { actor: testActor })
 
     const report = await importSnapshot(validateImportPayload({
       data: {
@@ -263,16 +266,16 @@ test('importação: merge preserva valores já existentes', async () => {
         investments: [{ id: investmentId, name: `Inv ${suffix}`, type: 'Renda Fixa', amount: 777, date: '2026-12-01' }],
         budgets: [{ id: budgetId, monthYear: '2026-12', categoryId, limit: 999 }]
       }
-    }))
+    }), { actor: testActor })
 
     assert.equal(report.investments.reused, 1)
     assert.equal(report.budgets.reused, 1)
-    assert.equal(Number((await prisma.investment.findUnique({ where: { id: investmentId } })).amount), 500)
-    assert.equal(Number((await prisma.budget.findUnique({ where: { id: budgetId } })).limit), 400)
+    assert.equal(Number((await prisma.investment.findUnique({ where: { userId: testActor.userId, id: investmentId } })).amount), 500)
+    assert.equal(Number((await prisma.budget.findUnique({ where: { userId: testActor.userId, id: budgetId } })).limit), 400)
   } finally {
-    await prisma.budget.deleteMany({ where: { id: budgetId } })
-    await prisma.investment.deleteMany({ where: { id: investmentId } })
-    await prisma.category.deleteMany({ where: { id: categoryId } })
+    await prisma.budget.deleteMany({ where: { userId: testActor.userId, id: budgetId } })
+    await prisma.investment.deleteMany({ where: { userId: testActor.userId, id: investmentId } })
+    await prisma.category.deleteMany({ where: { userId: testActor.userId, id: categoryId } })
   }
 })
 
@@ -284,7 +287,7 @@ test('importação: reuso por chave natural redireciona vínculos para o ID do s
   const name = `Moradia ${suffix}`
 
   const server = await prisma.category.create({
-    data: { id: serverId, name, type: 'expense' }
+    data: { id: serverId, userId: testActor.userId, name, type: 'expense' }
   })
 
   try {
@@ -300,14 +303,14 @@ test('importação: reuso por chave natural redireciona vínculos para o ID do s
           categoryId: localId
         }]
       }
-    }))
+    }), { actor: testActor })
 
     assert.equal(report.categories.reused, 1)
-    const stored = await prisma.transaction.findUnique({ where: { id: transactionId } })
+    const stored = await prisma.transaction.findUnique({ where: { userId: testActor.userId, id: transactionId } })
     assert.equal(stored.categoryId, server.id)
   } finally {
-    await prisma.transaction.deleteMany({ where: { id: transactionId } })
-    await prisma.category.deleteMany({ where: { id: serverId } })
+    await prisma.transaction.deleteMany({ where: { userId: testActor.userId, id: transactionId } })
+    await prisma.category.deleteMany({ where: { userId: testActor.userId, id: serverId } })
   }
 })
 
@@ -329,13 +332,13 @@ test('importação: categoria de tipo incompatível é desvinculada com aviso', 
           categoryId
         }]
       }
-    }))
+    }), { actor: testActor })
 
     assert.ok(report.warnings.some(warning => /tipo incompatível/.test(warning)))
-    assert.equal((await prisma.transaction.findUnique({ where: { id: transactionId } })).categoryId, null)
+    assert.equal((await prisma.transaction.findUnique({ where: { userId: testActor.userId, id: transactionId } })).categoryId, null)
   } finally {
-    await prisma.transaction.deleteMany({ where: { id: transactionId } })
-    await prisma.category.deleteMany({ where: { id: categoryId } })
+    await prisma.transaction.deleteMany({ where: { userId: testActor.userId, id: transactionId } })
+    await prisma.category.deleteMany({ where: { userId: testActor.userId, id: categoryId } })
   }
 })
 
@@ -354,12 +357,12 @@ test('importação: valores monetários são arredondados para NUMERIC(12,2) de 
           date: '2026-12-01'
         }]
       }
-    }))
+    }), { actor: testActor })
 
-    const stored = (await exportSnapshot()).investments.find(item => item.id === investmentId)
+    const stored = (await exportSnapshot(testActor)).investments.find(item => item.id === investmentId)
     assert.equal(stored.amount, 1234.57)
   } finally {
-    await prisma.investment.deleteMany({ where: { id: investmentId } })
+    await prisma.investment.deleteMany({ where: { userId: testActor.userId, id: investmentId } })
   }
 })
 
@@ -375,15 +378,15 @@ test('importação: virada de ano preserva as datas literais', async () => {
           { id: ids[1], description: 'Janeiro', amount: 1, type: 'expense', date: '2026-01-01' }
         ]
       }
-    }))
+    }), { actor: testActor })
 
     const stored = await prisma.transaction.findMany({
-      where: { id: { in: ids } },
+      where: { userId: testActor.userId, id: { in: ids } },
       orderBy: { date: 'asc' }
     })
     assert.deepEqual(stored.map(item => formatForTest(item.date)), ['2025-12-31', '2026-01-01'])
   } finally {
-    await prisma.transaction.deleteMany({ where: { id: { in: ids } } })
+    await prisma.transaction.deleteMany({ where: { userId: testActor.userId, id: { in: ids } } })
   }
 })
 
@@ -399,7 +402,7 @@ test('importação: datas impossíveis e fim anterior ao início são rejeitados
 
   assert.doesNotThrow(() => validateImportPayload({
     data: { transactions: [{ description: 'x', amount: 1, type: 'expense', date: '2024-02-29' }] }
-  }))
+  }), { actor: testActor })
 
   assert.throws(
     () => validateImportPayload({

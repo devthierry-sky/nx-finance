@@ -49,10 +49,14 @@ enum InvestmentIncomeStatus {
 
 model User {
   id             String             @id @default(uuid())
+  email          String?            @unique
+  passwordHash   String?
+  emailVerifiedAt DateTime?
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
   identities     ExternalIdentity[]
   sessions       UserSession[]
+  authTokens     AuthToken[]
   categories     Category[]
   transactions   Transaction[]
   recurringBills RecurringBill[]
@@ -90,6 +94,21 @@ model UserSession {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
+}
+
+model AuthToken {
+  id         String    @id @default(uuid())
+  userId     String
+  tokenHash  String    @unique
+  type       String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type, consumedAt])
+  @@index([expiresAt])
 }
 
 model Category {

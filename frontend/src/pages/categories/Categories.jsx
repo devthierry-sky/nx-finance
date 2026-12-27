@@ -35,7 +35,24 @@ import {
   Package, 
   Bitcoin,
   Gem,
-  Tags
+  Tags,
+  Zap,
+  Droplets,
+  Dumbbell,
+  Wifi,
+  Smartphone,
+  Car,
+  Plane,
+  PawPrint,
+  Gift,
+  Coffee,
+  Music,
+  Pill,
+  Wrench,
+  Shirt,
+  Receipt,
+  PiggyBank,
+  ShoppingCart
 } from 'lucide-react'
 import '../../App.css'
 
@@ -57,7 +74,24 @@ const iconComponentMap = {
   BarChart,
   Package,
   Bitcoin,
-  Gem
+  Gem,
+  Zap,
+  Droplets,
+  Dumbbell,
+  Wifi,
+  Smartphone,
+  Car,
+  Plane,
+  PawPrint,
+  Gift,
+  Coffee,
+  Music,
+  Pill,
+  Wrench,
+  Shirt,
+  Receipt,
+  PiggyBank,
+  ShoppingCart
 }
 
 const LEGACY_ICON_MAP = {
@@ -81,6 +115,7 @@ const LEGACY_ICON_MAP = {
   '₿': 'Bitcoin',
   '💎': 'Gem'
 }
+
 
 function getIconComponent(iconName, color) {
   const resolvedName = iconComponentMap[iconName] ? iconName : LEGACY_ICON_MAP[iconName]
@@ -116,22 +151,34 @@ const categoryNameKey = (value) =>
 
 const DEFAULT_ICONS = [
   { name: 'DollarSign', component: DollarSign, label: 'Dinheiro' },
+  { name: 'Wallet', component: Wallet, label: 'Carteira' },
   { name: 'Monitor', component: Monitor, label: 'Freelance' },
   { name: 'TrendingUp', component: TrendingUp, label: 'Investimentos' },
-  { name: 'Wallet', component: Wallet, label: 'Outras receitas' },
-  { name: 'Home', component: Home, label: 'Moradia' },
-  { name: 'Utensils', component: Utensils, label: 'Alimentação' },
-  { name: 'Bus', component: Bus, label: 'Transporte' },
-  { name: 'HeartPulse', component: HeartPulse, label: 'Saúde' },
-  { name: 'BookOpen', component: BookOpen, label: 'Educação' },
-  { name: 'Gamepad2', component: Gamepad2, label: 'Lazer' },
-  { name: 'ShoppingBag', component: ShoppingBag, label: 'Compras' },
-  { name: 'CreditCard', component: CreditCard, label: 'Outras despesas' },
-  { name: 'Landmark', component: Landmark, label: 'Renda Fixa' },
-  { name: 'BarChart', component: BarChart, label: 'Renda Variável' },
-  { name: 'Package', component: Package, label: 'Fundos' },
+  { name: 'Landmark', component: Landmark, label: 'Banco / Renda Fixa' },
   { name: 'Bitcoin', component: Bitcoin, label: 'Cripto' },
-  { name: 'Gem', component: Gem, label: 'Outros investimentos' }
+  { name: 'PiggyBank', component: PiggyBank, label: 'Poupança' },
+  { name: 'CreditCard', component: CreditCard, label: 'Cartão' },
+  { name: 'Home', component: Home, label: 'Moradia' },
+  { name: 'Zap', component: Zap, label: 'Energia' },
+  { name: 'Droplets', component: Droplets, label: 'Água' },
+  { name: 'Wifi', component: Wifi, label: 'Internet' },
+  { name: 'Smartphone', component: Smartphone, label: 'Celular' },
+  { name: 'Utensils', component: Utensils, label: 'Alimentação' },
+  { name: 'ShoppingCart', component: ShoppingCart, label: 'Supermercado' },
+  { name: 'Coffee', component: Coffee, label: 'Café e lazer' },
+  { name: 'Car', component: Car, label: 'Carro' },
+  { name: 'Bus', component: Bus, label: 'Transporte público' },
+  { name: 'HeartPulse', component: HeartPulse, label: 'Saúde' },
+  { name: 'Dumbbell', component: Dumbbell, label: 'Academia' },
+  { name: 'BookOpen', component: BookOpen, label: 'Educação' },
+  { name: 'Gamepad2', component: Gamepad2, label: 'Jogos e lazer' },
+  { name: 'ShoppingBag', component: ShoppingBag, label: 'Compras' },
+  { name: 'Plane', component: Plane, label: 'Viagens' },
+  { name: 'PawPrint', component: PawPrint, label: 'Pets' },
+  { name: 'Gift', component: Gift, label: 'Presentes' },
+  { name: 'Music', component: Music, label: 'Streaming' },
+  { name: 'Wrench', component: Wrench, label: 'Manutenção' },
+  { name: 'Receipt', component: Receipt, label: 'Impostos e taxas' }
 ]
 
 function Categories() {
@@ -412,34 +459,34 @@ function Categories() {
 
       {error && <ErrorState message={error.message} onRetry={reload} />}
 
-      <div className="tabs" role="tablist" aria-label="Filtrar por tipo" style={{ marginBottom: '24px' }}>
+      <div className="tabs" role="group" aria-label="Filtrar por tipo" style={{ marginBottom: '24px' }}>
         <button
-          role="tab"
-          aria-selected={activeTab === 'all'}
+          type="button"
+          aria-pressed={activeTab === 'all'}
           className={`tab ${activeTab === 'all' ? 'active' : ''}`}
           onClick={() => setActiveTab('all')}
         >
           Todas ({categoriesWithUsage.length})
         </button>
         <button
-          role="tab"
-          aria-selected={activeTab === 'income'}
+          type="button"
+          aria-pressed={activeTab === 'income'}
           className={`tab ${activeTab === 'income' ? 'active' : ''}`}
           onClick={() => setActiveTab('income')}
         >
           Receitas ({categoriesWithUsage.filter(c => c.type === 'income').length})
         </button>
         <button
-          role="tab"
-          aria-selected={activeTab === 'expense'}
+          type="button"
+          aria-pressed={activeTab === 'expense'}
           className={`tab ${activeTab === 'expense' ? 'active' : ''}`}
           onClick={() => setActiveTab('expense')}
         >
           Despesas ({categoriesWithUsage.filter(c => c.type === 'expense').length})
         </button>
         <button
-          role="tab"
-          aria-selected={activeTab === 'investment'}
+          type="button"
+          aria-pressed={activeTab === 'investment'}
           className={`tab ${activeTab === 'investment' ? 'active' : ''}`}
           onClick={() => setActiveTab('investment')}
         >
@@ -555,12 +602,11 @@ function Categories() {
           />
           <div className="form-group">
             <label className="form-label">Tipo</label>
-            <div className="type-selector" role="tablist" aria-label="Tipo da categoria">
+            <div className="type-selector" role="group" aria-label="Tipo da categoria">
               {Object.entries(TYPE_LABELS).map(([value, label]) => (
                 <button
                   key={value}
-                  role="tab"
-                  aria-selected={formData.type === value}
+                  aria-pressed={formData.type === value}
                   className={`type-option ${formData.type === value ? 'active' : ''}`}
                   type="button"
                   onClick={() => handleTypeChange(value)}

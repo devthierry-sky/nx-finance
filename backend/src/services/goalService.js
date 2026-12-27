@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma.js'
 import { formatDateOnly } from '../lib/dates.js'
 import { assertActor, ownerWhere, assertOwnedResource } from '../lib/scoping.js'
+import { enforcePlanLimit } from './billingService.js'
 
 function serializeGoal(goal) {
   if (!goal) return null
@@ -34,7 +35,11 @@ export async function getGoalById(actor, id) {
 
 // Criar meta do actor
 export async function createGoal(actor, data) {
-  const userId = assertActor(actor)
+  const { userId } = assertActor(actor)
+  if (prisma.goal?.count) {
+    const goalCount = await prisma.goal.count({ where: ownerWhere(actor) })
+    await enforcePlanLimit(actor, 'goals', goalCount)
+  }
 
   // Valida que a categoria (se informada) pertence ao mesmo actor
   if (data.categoryId) {

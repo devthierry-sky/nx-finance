@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+﻿
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowDownCircle,
   CalendarDays,
@@ -23,7 +25,7 @@ import {
   CardsSkeleton,
   ErrorState
 } from '../../components/common'
-import { useValueVisibility, maskValue } from '../../context/ValueVisibilityContext'
+import { useValueVisibility, maskValue } from '../../context/valueVisibility'
 import { DonutChart, MonthlyContributionsChart } from '../../components/investments/InvestmentCharts'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { usePersistentState } from '../../hooks/usePersistentState'
@@ -90,6 +92,16 @@ const KIND_LABELS = {
 
 const EMPTY_POSITIONS = []
 const EMPTY_OPERATIONS = []
+
+function handleTabKeyDown(event) {
+  if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
+  const tabs = [...event.currentTarget.querySelectorAll('[role=tab]:not(:disabled)')]
+  const current = tabs.indexOf(event.target)
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length
+  event.preventDefault()
+  tabs[next]?.focus()
+  tabs[next]?.click()
+}
 
 function getTodayString() {
   const today = new Date()
@@ -234,10 +246,25 @@ function Investments() {
     operations.find(operation => operation.investmentId === investmentId)?.investment?.name ||
     'Ativo'
 
-  const refreshQuotes = async () => {
+  useEffect(() => {
+    const hasTickers = positions.some(p => Boolean(p.ticker))
+    if (!hasTickers || isRefreshingQuotes) return
+    const QUOTE_COOLDOWN_MS = 15 * 60 * 1000
+    let lastSync = 0
+    try { lastSync = Number(sessionStorage.getItem('investments:lastQuoteSync') || 0) } catch { /* ignore */ }
+    if (Date.now() - lastSync < QUOTE_COOLDOWN_MS) return
+
+    try { sessionStorage.setItem('investments:lastQuoteSync', String(Date.now())) } catch { /* ignore */ }
+    dataService.marketData.refreshQuotes()
+      .then(() => reload())
+      .catch(() => { /* silent background refresh */ })
+  }, [positions, isRefreshingQuotes, reload])
+
+  const refreshQuotes = useCallback(async () => {
     if (isRefreshingQuotes) return
     setIsRefreshingQuotes(true)
     try {
+      try { sessionStorage.setItem('investments:lastQuoteSync', String(Date.now())) } catch { /* ignore */ }
       const result = await dataService.marketData.refreshQuotes()
       const failed = result.failed?.length ?? 0
       notify(
@@ -253,7 +280,7 @@ function Investments() {
     } finally {
       setIsRefreshingQuotes(false)
     }
-  }
+  }, [isRefreshingQuotes, notify, reload])
 
   useEffect(() => {
     const handleCommand = (event) => {
@@ -520,12 +547,15 @@ function Investments() {
 
       {error && <ErrorState message={error.message} onRetry={reload} />}
 
-      <div className="tabs" role="tablist" aria-label="Seções de investimentos" style={{ marginBottom: '16px' }}>
+      <div className="tabs" role="tablist" aria-label="Seções de investimentos" onKeyDown={handleTabKeyDown} style={{ marginBottom: '16px' }}>
         {TABS.map(tab => (
           <button
             key={tab.id}
+            id={`investments-tab-${tab.id}`}
+            aria-controls="investments-panel"
             role="tab"
             aria-selected={activeTab === tab.id}
+            tabIndex={activeTab === tab.id ? 0 : -1}
             className={`tab ${activeTab === tab.id ? 'active' : ''}`}
             onClick={() => setActiveTab(tab.id)}
           >
@@ -534,6 +564,7 @@ function Investments() {
         ))}
       </div>
 
+      <div id="investments-panel" role="tabpanel" aria-labelledby={`investments-tab-${activeTab}`} tabIndex={0}>
       {loading && !data ? (
         <CardsSkeleton count={4} />
       ) : (
@@ -663,7 +694,7 @@ function Investments() {
                     action={<Button variant="primary" onClick={() => openAssetModal()}>Novo investimento</Button>}
                   />
                 ) : (
-                  <div className="table-container">
+                  <div className="table-container" tabIndex={0} role="region" aria-label="Tabela com rolagem horizontal">
                     <table className="table">
                       <caption className="sr-only">Seus investimentos</caption>
                       <thead>
@@ -716,7 +747,7 @@ function Investments() {
                   action={<Button variant="primary" onClick={() => openAssetModal()}>Novo investimento</Button>}
                 />
               ) : (
-                <div className="table-container">
+                <div className="table-container" tabIndex={0} role="region" aria-label="Tabela com rolagem horizontal">
                   <table className="table">
                     <caption className="sr-only">Carteira de investimentos</caption>
                     <thead>
@@ -740,6 +771,11 @@ function Investments() {
                             {position.currentValue === null ? 'Indisponível' : formatCurrency(position.currentValue)}
                             {position.valueSource === 'cost' && (
                               <div className="form-hint" style={{ margin: 0 }}>custo (sem cotação)</div>
+                            )}
+                            {position.assetClass === 'Renda fixa' && position.currentValue > 0 && position.cdiPercent > 0 && (
+                              <div className="form-hint" style={{ margin: 0, color: 'var(--color-success)' }}>
+                                Est. 12m: +{formatCurrency(position.currentValue * (0.105 * (Number(position.cdiPercent) / 100)))}
+                              </div>
                             )}
                           </td>
                           <td>{position.currentPrice === null ? '—' : formatCurrency(position.currentPrice)}</td>
@@ -803,7 +839,7 @@ function Investments() {
                   action={<Button variant="primary" onClick={() => openMovementModal('aporte')}>Novo aporte</Button>}
                 />
               ) : (
-                <div className="table-container">
+                <div className="table-container" tabIndex={0} role="region" aria-label="Tabela com rolagem horizontal">
                   <table className="table">
                     <caption className="sr-only">Histórico de movimentações de investimentos</caption>
                     <thead>
@@ -841,6 +877,7 @@ function Investments() {
           )}
         </>
       )}
+      </div>
 
       <AssetModal
         state={assetModal}

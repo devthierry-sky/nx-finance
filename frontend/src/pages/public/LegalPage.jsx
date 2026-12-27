@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { NxBrandLogo } from '../../components/common/NxBrandLogo'
 import { Button } from '../../components/common/Button'
 import './legal.css'
@@ -140,8 +139,6 @@ const CONTENT = {
 
 export function LegalPage({ type }) {
   const content = CONTENT[type] || CONTENT.termos
-  const [scrollReady, setScrollReady] = useState(false)
-
   return (
     <div className="legal-page">
       <header className="legal-header">

@@ -1,8 +1,8 @@
-/* Service worker do shell do Monevo.
+/* Service worker do shell do NX FINANCE.
    Não intercepta a API (outra origem) nem dados financeiros: apenas o shell
    estático do frontend, para abrir offline. */
-const CACHE = 'monevo-shell-v1'
-const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg']
+const CACHE = 'nx-finance-shell-v2'
+const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/nx-maskable.svg']
 
 self.addEventListener('install', event => {
   event.waitUntil(

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { FileSpreadsheet, FileText, Search, X, Filter, SlidersHorizontal } from 'lucide-react'
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { FileSpreadsheet, FileText, Search, X, Filter, SlidersHorizontal, Upload, Copy, Trash2 } from 'lucide-react'
 import { dataService } from '../services/dataService'
 import { applyTransactionFilters, createDefaultFilters, getAvailableCategories, calculateTransactionSummary, getAvailablePeriods, hasActiveFilters, resetFilters, TRANSACTION_TYPES, SORT_OPTIONS } from '../services/transactionFilters'
 import { formatCurrency, formatDate, formatMonthYear, getCurrentMonthYear } from '../utils/formatters'
@@ -14,10 +14,10 @@ import {
 } from '../components/common'
 import { TransactionFormModal } from '../components/transactions/TransactionFormModal'
 import { ExcelExportModal } from '../components/transactions/ExcelExportModal'
-import { useValueVisibility, maskValue } from '../context/ValueVisibilityContext'
+import { useValueVisibility, maskValue } from '../context/valueVisibility'
 import { useAsyncData } from '../hooks/useAsyncData'
 import { usePersistentState } from '../hooks/usePersistentState'
-import { useMonth } from '../context/MonthContext'
+import { useMonth } from '../context/monthState'
 import '../App.css'
 
 const EMPTY_DATA = { transactions: [], categories: [] }
@@ -35,10 +35,15 @@ function Transactions({ onNavigate }) {
   const transactions = data?.transactions ?? EMPTY_DATA.transactions
   const categories = data?.categories ?? EMPTY_DATA.categories
   const [filters, setFilters] = usePersistentState('transactions:filters', createDefaultFilters)
+  const [favoriteFilter, setFavoriteFilter] = usePersistentState('transactions:favorite-filter', null)
   const { month, setMonth } = useMonth()
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isExportModalOpen, setIsExportModalOpen] = useState(false)
   const [editingTransaction, setEditingTransaction] = useState(null)
+  const [selectedIds, setSelectedIds] = useState(() => new Set())
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false)
+  const [isImportingCsv, setIsImportingCsv] = useState(false)
+  const csvInputRef = useRef(null)
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
 
   const loadData = reload
@@ -92,15 +97,15 @@ function Transactions({ onNavigate }) {
       return
     }
     setFilters(prev => ({ ...prev, [key]: value }))
-  }, [setMonth])
+  }, [setMonth, setFilters])
 
   const handleClearSearch = useCallback(() => {
     setFilters(prev => ({ ...prev, search: '' }))
-  }, [])
+  }, [setFilters])
 
   const handleClearAllFilters = useCallback(() => {
     setFilters(prev => ({ ...resetFilters(prev), monthYear: month }))
-  }, [month])
+  }, [month, setFilters])
 
   const handleSort = useCallback((field) => {
     setFilters(prev => {
@@ -109,15 +114,122 @@ function Transactions({ onNavigate }) {
       }
       return { ...prev, sortBy: field, sortOrder: 'desc' }
     })
-  }, [])
+  }, [setFilters])
 
   const getSortIcon = useCallback((field) => {
     if (filters.sortBy !== field) return '⇅'
     return filters.sortOrder === 'asc' ? '↑' : '↓'
   }, [filters.sortBy, filters.sortOrder])
 
-  const getCategory = (categoryId) => {
-    return categories.find(c => c.id === categoryId)
+  const handleInlineCategoryChange = async (transaction, newCategoryId) => {
+    try {
+      await dataService.transactions.update(transaction.id, {
+        description: transaction.description,
+        amount: Number(transaction.amount),
+        type: transaction.type,
+        date: transaction.date,
+        categoryId: newCategoryId || null,
+        notes: transaction.notes || ''
+      })
+      notify('Categoria atualizada.', { tone: 'success' })
+      reload()
+    } catch (err) {
+      notify(err?.message || 'Não foi possível atualizar a categoria.', { tone: 'error' })
+    }
+  }
+
+  const toggleSelectRow = (id) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === filteredTransactions.length && filteredTransactions.length > 0) {
+      setSelectedIds(new Set())
+    } else {
+      setSelectedIds(new Set(filteredTransactions.map(t => t.id)))
+    }
+  }
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.size === 0 || isBulkDeleting) return
+    const confirmed = await confirm({
+      title: `Excluir ${selectedIds.size} movimentações?`,
+      message: 'Esta ação removerá todas as movimentações selecionadas.',
+      confirmLabel: 'Excluir selecionadas',
+      cancelLabel: 'Cancelar',
+      variant: 'danger'
+    })
+    if (!confirmed) return
+
+    setIsBulkDeleting(true)
+    try {
+      for (const id of selectedIds) {
+        await dataService.transactions.delete(id)
+      }
+      notify(`${selectedIds.size} movimentações excluídas.`, { tone: 'info' })
+      setSelectedIds(new Set())
+      reload()
+    } catch (err) {
+      notify(err?.message || 'Erro ao excluir movimentações.', { tone: 'error' })
+    } finally {
+      setIsBulkDeleting(false)
+    }
+  }
+
+  const handleCsvFileChange = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || isImportingCsv) return
+
+    setIsImportingCsv(true)
+    try {
+      const text = await file.text()
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+      const dataLines = lines.length > 1 && /data|date|descri/i.test(lines[0]) ? lines.slice(1) : lines
+      let imported = 0
+
+      for (const line of dataLines) {
+        const sep = line.includes(';') ? ';' : ','
+        const parts = line.split(sep).map(p => p.replace(/^"|"$/g, '').trim())
+        if (parts.length < 3) continue
+        const [rawDate, rawDesc, rawAmount] = parts
+        const brDate = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(rawDate)
+        const isoDate = brDate ? `${brDate[3]}-${brDate[2]}-${brDate[1]}` : rawDate
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) continue
+
+        const numericAmount = Number(rawAmount.replace(/\./g, '').replace(',', '.'))
+        if (!Number.isFinite(numericAmount) || numericAmount === 0) continue
+
+        const type = numericAmount < 0 ? 'expense' : 'income'
+        const defaultCat = categories.find(c => c.type === type)
+        if (!defaultCat) continue
+
+        await dataService.transactions.create({
+          description: (rawDesc || 'Importado CSV').slice(0, 100),
+          amount: Math.abs(numericAmount),
+          type,
+          categoryId: defaultCat.id,
+          date: isoDate,
+          notes: 'Importado via CSV'
+        })
+        imported += 1
+      }
+
+      notify(
+        imported > 0 ? `${imported} movimentação(ões) importada(s) do CSV.` : 'Nenhuma linha válida encontrada no CSV.',
+        { tone: imported > 0 ? 'success' : 'warning' }
+      )
+      if (imported > 0) reload()
+    } catch (err) {
+      notify(err?.message || 'Erro ao importar CSV.', { tone: 'error' })
+    } finally {
+      setIsImportingCsv(false)
+    }
   }
 
   const handleOpenModal = (transaction = null) => {
@@ -184,6 +296,34 @@ function Transactions({ onNavigate }) {
               ))}
             </select>
           </div>
+          <input
+            ref={csvInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            style={{ display: 'none' }}
+            onChange={handleCsvFileChange}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => csvInputRef.current?.click()}
+            disabled={isImportingCsv}
+            title="Importar extrato CSV (data;descrição;valor)"
+          >
+            <Upload size={15} aria-hidden="true" />
+            {isImportingCsv ? 'Importando...' : 'Importar CSV'}
+          </Button>
+          {selectedIds.size > 0 && (
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={handleBulkDelete}
+              disabled={isBulkDeleting}
+            >
+              <Trash2 size={15} aria-hidden="true" />
+              Excluir ({selectedIds.size})
+            </Button>
+          )}
           <Button variant="primary" onClick={() => handleOpenModal()}>
             Nova movimentação
           </Button>
@@ -302,6 +442,24 @@ function Transactions({ onNavigate }) {
           <Button
             variant="ghost"
             size="sm"
+            onClick={() => setFavoriteFilter({ type: filters.type, categoryId: filters.categoryId, search: filters.search })}
+            title="Salvar filtro atual como favorito"
+          >
+            Salvar filtro
+          </Button>
+          {favoriteFilter && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setFilters(prev => ({ ...prev, ...favoriteFilter }))}
+              title="Aplicar filtro favorito"
+            >
+              Aplicar favorito
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
             aria-expanded={showAdvancedFilters}
           >
@@ -412,30 +570,51 @@ function Transactions({ onNavigate }) {
             )}
           </Card>
         ) : (
-          <div className="table-container">
+          <div className="table-container" tabIndex={0} role="region" aria-label="Tabela com rolagem horizontal">
             <table className="table" role="table">
               <caption className="sr-only">Histórico de movimentações</caption>
               <thead>
                 <tr>
-                  <th scope="col" onClick={() => handleSort('date')} style={{ cursor: 'pointer', userSelect: 'none' }}>
-                    Data {getSortIcon('date')}
+                  <th scope="col" style={{ width: '36px' }}>
+                    <input
+                      type="checkbox"
+                      aria-label="Selecionar todas as movimentações"
+                      checked={filteredTransactions.length > 0 && selectedIds.size === filteredTransactions.length}
+                      onChange={toggleSelectAll}
+                    />
                   </th>
-                  <th scope="col" onClick={() => handleSort('description')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <th scope="col" aria-sort={filters.sortBy === 'date' ? (filters.sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                    <button type="button" className="table-sort-button" onClick={() => handleSort('date')}>
+                      Data <span aria-hidden="true">{getSortIcon('date')}</span>
+                    </button>
+                  </th>
+                  <th scope="col" aria-sort={filters.sortBy === 'description' ? (filters.sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                    <button type="button" className="table-sort-button" onClick={() => handleSort('description')}>
                     Descrição {getSortIcon('description')}
+                    </button>
                   </th>
                   <th scope="col">Categoria</th>
                   <th scope="col">Tipo</th>
-                  <th scope="col" onClick={() => handleSort('amount')} style={{ cursor: 'pointer', userSelect: 'none', textAlign: 'right' }}>
-                    Valor {getSortIcon('amount')}
+                  <th scope="col" aria-sort={filters.sortBy === 'amount' ? (filters.sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'} style={{ textAlign: 'right' }}>
+                    <button type="button" className="table-sort-button" onClick={() => handleSort('amount')}>
+                      Valor <span aria-hidden="true">{getSortIcon('amount')}</span>
+                    </button>
                   </th>
                   <th scope="col" style={{ width: '100px' }}>Ações</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredTransactions.map((transaction) => {
-                  const category = transaction.categoryId ? getCategory(transaction.categoryId) : null
                   return (
                     <tr key={transaction.id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Selecionar ${transaction.description}`}
+                          checked={selectedIds.has(transaction.id)}
+                          onChange={() => toggleSelectRow(transaction.id)}
+                        />
+                      </td>
                       <td>{formatDate(transaction.date)}</td>
                       <td>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
@@ -448,19 +627,20 @@ function Transactions({ onNavigate }) {
                         </div>
                       </td>
                       <td>
-                        {category ? (
-                          <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span style={{
-                              width: '8px',
-                              height: '8px',
-                              borderRadius: '50%',
-                              background: category.color
-                            }}></span>
-                            {category.name}
-                          </span>
-                        ) : (
-                          <span style={{ color: 'var(--color-text-tertiary)', fontSize: '13px' }}>Sem categoria</span>
-                        )}
+                        <select
+                          className="form-select"
+                          style={{ padding: '4px 8px', fontSize: '12px', minWidth: '120px' }}
+                          value={transaction.categoryId || ''}
+                          onChange={(e) => handleInlineCategoryChange(transaction, e.target.value)}
+                          aria-label={`Categoria de ${transaction.description}`}
+                        >
+                          <option value="">Sem categoria</option>
+                          {categories
+                            .filter(c => c.type === transaction.type)
+                            .map(c => (
+                              <option key={c.id} value={c.id}>{c.name}</option>
+                            ))}
+                        </select>
                       </td>
                       <td>
                         <TypeBadge type={transaction.type} />
@@ -473,6 +653,15 @@ function Transactions({ onNavigate }) {
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleOpenModal({ ...transaction, id: undefined })}
+                            aria-label={`Duplicar movimentação ${transaction.description}`}
+                            title="Duplicar"
+                          >
+                            <Copy size={14} aria-hidden="true" />
+                          </Button>
                           <Button
                             variant="ghost"
                             size="sm"

@@ -363,7 +363,7 @@ export async function getAllocationTargets(actor) {
 }
 
 export async function setAllocationTargets(actor, targets) {
-  const userId = assertActor(actor)
+  const { userId } = assertActor(actor)
   const normalized = targets.map(target => ({
     assetClass: target.assetClass,
     targetPercent: round(target.targetPercent)

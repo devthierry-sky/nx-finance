@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { BarChart } from 'lucide-react'
 import { Card } from '../common'
 import { getExpensesByCategory } from '../../services/calculations'
@@ -16,12 +16,29 @@ const CHART_PALETTE = [
 ]
 
 function ExpenseChart({ expenses, categories, currencyFormatter, onSelectCategory, onViewAll }) {
+  const [groupMode, setGroupMode] = useState('category')
+
   const expensesByCategory = useMemo(() => {
     return getExpensesByCategory(expenses || [], categories || [])
   }, [expenses, categories])
 
+  const expensesByOrigin = useMemo(() => {
+    let recurring = 0
+    let oneTime = 0
+    for (const item of expenses || []) {
+      const val = Number(item.amount) || 0
+      if (item.recurringBillId) recurring += val
+      else oneTime += val
+    }
+    return [
+      { id: 'one-time', name: 'Avulsas / Cartão', total: oneTime },
+      { id: 'recurring', name: 'Contas recorrentes', total: recurring }
+    ].filter(g => g.total > 0)
+  }, [expenses])
+
+  const activeGroups = groupMode === 'origin' ? expensesByOrigin : expensesByCategory
   const totalExpenses = (expenses || []).reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
-  const maxValue = Math.max(...expensesByCategory.map(category => category.total), 0)
+  const maxValue = Math.max(...activeGroups.map(category => category.total), 0)
 
   if (expensesByCategory.length === 0) {
     return (
@@ -39,7 +56,7 @@ function ExpenseChart({ expenses, categories, currencyFormatter, onSelectCategor
     )
   }
 
-  const topCategories = expensesByCategory.slice(0, 8)
+  const topCategories = activeGroups.slice(0, 8)
   const totalLabel = currencyFormatter(totalExpenses)
 
   return (
@@ -49,11 +66,29 @@ function ExpenseChart({ expenses, categories, currencyFormatter, onSelectCategor
           <p className="expense-chart-caption">Total de despesas no mês</p>
           <p className="expense-chart-total">{totalLabel}</p>
         </div>
-        {onViewAll && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onViewAll}>
-            Ver todas as despesas
-          </button>
-        )}
+        <div className="expense-chart-controls">
+          <div className="expense-mode-pills" role="group" aria-label="Agrupamento de despesas">
+            <button
+              type="button"
+              className={`expense-mode-pill ${groupMode === 'category' ? 'is-active' : ''}`}
+              onClick={() => setGroupMode('category')}
+            >
+              Categoria
+            </button>
+            <button
+              type="button"
+              className={`expense-mode-pill ${groupMode === 'origin' ? 'is-active' : ''}`}
+              onClick={() => setGroupMode('origin')}
+            >
+              Origem
+            </button>
+          </div>
+          {onViewAll && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onViewAll}>
+              Ver todas
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="expense-chart-grid">

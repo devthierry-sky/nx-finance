@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatCurrency } from '../../utils/formatters'
-import { maskValue, useValueVisibility } from '../../context/ValueVisibilityContext'
+import { maskValue, useValueVisibility } from '../../context/valueVisibility'
 
 function shouldReduceMotion() {
   return (

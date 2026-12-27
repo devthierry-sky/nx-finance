@@ -1,26 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Safe zone: 80% central (padding 10% = 51px cada lado). Arte fica dentro de 51..461. -->
-  <rect x="0" y="0" width="512" height="512" fill="#1f6feb" />
-  <!-- Fundo arredondado apenas dentro da safe zone -->
-  <rect x="80" y="80" width="352" height="352" rx="64" fill="#1a61d6" />
-  <!-- Monograma N geométrico -->
-  <path
-    d="M136 360V152L256 360V152"
-    fill="none"
-    stroke="#ffffff"
-    strokeWidth="42"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  />
-  <!-- Vetor ascendente X -->
-  <path
-    d="M304 152L392 360M392 152L304 360"
-    fill="none"
-    stroke="#e6edf3"
-    strokeWidth="36"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  />
-  <!-- Ponto focal de precisão -->
-  <circle cx="392" cy="152" r="24" fill="#ffffff" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <title>NX FINANCE</title>
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3b8bff"/>
+      <stop offset="0.55" stop-color="#1f6feb"/>
+      <stop offset="1" stop-color="#1450c8"/>
+    </linearGradient>
+  </defs>
+  <!-- Fundo sólido em tela cheia (exigido para maskable); arte na safe zone central de 80% -->
+  <rect width="512" height="512" fill="#1a61d6"/>
+  <g transform="translate(56 56) scale(6.25)">
+    <rect width="64" height="64" rx="14" fill="url(#g)"/>
+    <g transform="translate(32 32) skewX(-7) scale(1.15) translate(-32 -32)" fill="#ffffff">
+      <path d="M14 44V20h6l5 11V20h6v24h-6l-5-11v11z"/>
+      <path d="M34 20h5.5l3 7 3-7H51l-4.5 12L51 44h-5.5l-3-7-3 7H34l5-12z"/>
+    </g>
+  </g>
 </svg>

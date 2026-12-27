@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Menu } from 'lucide-react'
 import { Sidebar } from './Sidebar'
 import { CommandPalette, HelpModal } from '../common'
-import { useValueVisibility } from '../../context/ValueVisibilityContext'
+import { useValueVisibility } from '../../context/valueVisibility'
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts'
 import '../../App.css'
 
@@ -11,6 +11,9 @@ export function MainLayout({ children, activePage, onNavigate }) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [commandOpen, setCommandOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const mobileMenuButtonRef = useRef(null)
+  const commandOpenerRef = useRef(null)
+  const wasMobileSidebarOpenRef = useRef(false)
   const { hideValues, toggleHideValues } = useValueVisibility()
 
   // Close mobile sidebar on resize to desktop
@@ -23,6 +26,13 @@ export function MainLayout({ children, activePage, onNavigate }) {
     window.addEventListener('resize', handleResize)
     return () => window.removeEventListener('resize', handleResize)
   }, [])
+
+  useEffect(() => {
+    if (wasMobileSidebarOpenRef.current && !mobileSidebarOpen) {
+      mobileMenuButtonRef.current?.focus()
+    }
+    wasMobileSidebarOpenRef.current = mobileSidebarOpen
+  }, [mobileSidebarOpen])
 
   const runAction = (action) => {
     if (action === 'toggle-values') {
@@ -47,7 +57,10 @@ export function MainLayout({ children, activePage, onNavigate }) {
   }
 
   useKeyboardShortcuts({
-    onSearch: () => setCommandOpen(open => !open),
+    onSearch: () => {
+      if (!commandOpen) commandOpenerRef.current = document.activeElement
+      setCommandOpen(open => !open)
+    },
     onNewTransaction: () => runAction('new-transaction'),
     onToggleHelp: () => setHelpOpen(true)
   })
@@ -74,19 +87,28 @@ export function MainLayout({ children, activePage, onNavigate }) {
         onToggleCollapse={setSidebarCollapsed}
         mobileOpen={mobileSidebarOpen}
         onMobileClose={() => setMobileSidebarOpen(false)}
-        onOpenSearch={() => setCommandOpen(true)}
+        onOpenSearch={() => {
+          commandOpenerRef.current = document.activeElement
+          setCommandOpen(true)
+        }}
       />
 
       <button
+        ref={mobileMenuButtonRef}
+        type="button"
         className="mobile-menu-toggle"
-        onClick={() => setMobileSidebarOpen(!mobileSidebarOpen)}
+        inert={mobileSidebarOpen}
+        onClick={() => {
+          if (mobileSidebarOpen) mobileMenuButtonRef.current?.focus()
+          setMobileSidebarOpen(open => !open)
+        }}
         aria-label={mobileSidebarOpen ? 'Fechar menu' : 'Abrir menu'}
         aria-expanded={mobileSidebarOpen}
       >
         <Menu size={24} />
       </button>
 
-      <div className={`main-wrapper ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      <div className={`main-wrapper ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} inert={mobileSidebarOpen}>
         <main className="main-content" id="main-content" tabIndex="-1">
           {children}
         </main>
@@ -102,7 +124,10 @@ export function MainLayout({ children, activePage, onNavigate }) {
 
       <CommandPalette
         isOpen={commandOpen}
-        onClose={() => setCommandOpen(false)}
+        onClose={() => {
+          setCommandOpen(false)
+          window.setTimeout(() => commandOpenerRef.current?.focus?.(), 0)
+        }}
         onNavigate={(page) => {
           onNavigate(page)
           setMobileSidebarOpen(false)
