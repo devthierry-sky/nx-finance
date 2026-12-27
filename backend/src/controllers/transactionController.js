@@ -33,7 +33,8 @@ const transactionSchema = z.object({
   notes: z.string().max(2000).nullable().optional(),
   recurringBillId: z.string().uuid().nullable().optional(),
   recurringOccurrenceDate: dateSchema.nullable().optional(),
-  investmentId: z.string().uuid().nullable().optional()
+  investmentId: z.string().uuid().nullable().optional(),
+  creditCardId: z.string().uuid().nullable().optional()
 })
 
 export function handleError(error, res, action) {
@@ -54,6 +55,10 @@ export function handleError(error, res, action) {
     return res.status(400).json({
       error: 'Aportes só podem ser vinculados a investimentos em movimentações do tipo investimento.'
     })
+  }
+
+  if (error.message === 'INVALID_CREDIT_CARD') {
+    return res.status(400).json({ error: 'Cartão inexistente ou não pertence à conta.' })
   }
 
   if (error.message === 'INVALID_RECURRING_LINK') {
@@ -115,6 +120,15 @@ export async function getAll(req, res) {
     return res.status(200).json(transactions)
   } catch (error) {
     return handleError(error, res, 'Erro ao buscar movimentações.')
+  }
+}
+
+export async function getCategoryStats(req, res) {
+  try {
+    const stats = await transactionService.getTransactionCategoryStats(req.auth)
+    return res.status(200).json(stats)
+  } catch (error) {
+    return handleError(error, res, 'Erro ao resumir movimentações por categoria.')
   }
 }
 

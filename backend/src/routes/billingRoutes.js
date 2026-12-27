@@ -1,10 +1,10 @@
 import { Router } from 'express'
 import * as controller from '../controllers/billingController.js'
 import { requireAuth } from '../middleware/auth.js'
-import { createRateLimiter } from '../middleware/security.js'
+import { createDatabaseRateLimiter } from '../middleware/security.js'
 
 const router = Router()
-const checkoutLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 8 })
+const checkoutLimiter = createDatabaseRateLimiter({ windowMs: 15 * 60_000, max: 8, namespace: 'billing-checkout' })
 
 // Públicos (planos e entitlement podem ser consultados sem auth, mas entitlement precisa do usuário)
 router.get('/plans', controller.getPlans)

@@ -41,6 +41,7 @@ Configure no painel Hostinger ou no ambiente seguro do servidor:
 NODE_ENV=production
 AUTH_MODE=required
 HOST=0.0.0.0
+TRUST_PROXY=1
 PORT=<porta fornecida pelo host>
 APP_ORIGIN=https://app.<domínio>
 API_ORIGIN=https://api.<domínio>
@@ -49,15 +50,22 @@ OIDC_ISSUER=https://accounts.google.com
 OIDC_CLIENT_ID=<client-id>
 OIDC_CLIENT_SECRET=<client-secret>
 OIDC_STATE_SECRET=<segredo-aleatório-com-pelo-menos-32-bytes>
+TOTP_ENCRYPTION_KEY=<64-caracteres-hexadecimais-gerados-aleatoriamente>
+BACKUP_ENCRYPTION_KEY=<64-caracteres-hexadecimais-gerados-aleatoriamente>
 REQUIRE_VERIFIED_EMAIL=true
 RESEND_API_KEY=<chave-de-envio-transacional>
-RESEND_FROM_EMAIL=NX Finance <contas@<dominio-verificado>>
+RESEND_FROM_EMAIL="NX Finance <contas@<dominio-verificado>>"
 DATABASE_URL=<URL PostgreSQL de produção com TLS conforme o provedor>
+MARKET_AUTO_REFRESH_ENABLED=false
 STRIPE_SECRET_KEY=<chave Stripe do modo de teste durante homologação>
 STRIPE_WEBHOOK_SECRET=<segredo do endpoint de webhook de teste>
 ```
 
 Não usar `legacy_local`, não colocar segredo Stripe em variáveis `VITE_*` e não reutilizar credenciais de teste no modo live.
+Mantenha `MARKET_AUTO_REFRESH_ENABLED=false` para não fazer polling global da brapi. A página não atualiza cotações ao abrir; o botão de atualização manual reutiliza o cache por ticker por 30 minutos. Cada ticker sem cache ainda consome uma chamada da API.
+Gere `TOTP_ENCRYPTION_KEY` com `openssl rand -hex 32` e mantenha o mesmo valor entre reinicializações; a perda dessa chave impede a validação dos autenticadores já cadastrados. Aplique as migrações do Prisma com `npm run db:migrate` antes de iniciar a versão que usa cartões ou 2FA.
+Gere `BACKUP_ENCRYPTION_KEY` separadamente com `openssl rand -hex 32`; backups automáticos não iniciam sem ela. `TRUST_PROXY=1` só é correto se houver exatamente um proxy confiável à frente da API; ajuste o número ou CIDRs ao caminho real do tráfego.
+O servidor remove buckets de rate limit expirados diariamente e mantém eventos Stripe processados por 180 dias. Os backups automáticos são gravados cifrados como `.json.enc`; para restaurar localmente, execute `npm run backup:decrypt -- <backup.json.enc> <restore.json>` no backend, importe o JSON em Configurações e remova o arquivo temporário após a importação.
 
 ### Frontend
 
@@ -68,9 +76,11 @@ O backend envia confirmação de e-mail e redefinição de senha pela API transa
 ### Operacao e monitoramento
 
 - Configure a verificacao externa de disponibilidade em `https://api.<dominio>/api/live` a cada minuto e alerte apos duas falhas consecutivas.
-- Use `https://api.<dominio>/api/health` como verificacao de prontidao: esse endpoint tambem testa o PostgreSQL e responde `503` se o banco estiver indisponivel.
-- Em Hostinger Web/Cloud, habilite snapshots/backups gerenciados do PostgreSQL no provedor do banco. A rotina JSON por usuario nao substitui backup integral e o backup automatico global do app fica desligado em modo multiusuario.
-- Defina retencao de ao menos 30 dias, mantenha uma copia cifrada fora da conta principal e ensaie restauracao em banco separado antes de atualizar producao.
+- Use `https://api.<dominio>/api/health` como verificacao de prontidao: testa o PostgreSQL e informa estado/ultima execucao dos backups, sem expor caminhos ou erros internos.
+- A rotina do app cria snapshots JSON por usuario diariamente e aplica `BACKUP_RETENTION_DAYS` (padrao: 30). O disco do app nao substitui backup do PostgreSQL.
+- Em Hostinger Web/Cloud, habilite snapshots gerenciados do PostgreSQL no provedor do banco e configure um espelho S3/R2/MinIO com `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_ACCESS_KEY_ID` e `BACKUP_S3_SECRET_ACCESS_KEY`.
+- Configure criptografia padrao no bucket e uma regra de ciclo de vida. A exclusao da conta remove snapshots locais; copias ja enviadas ao bucket permanecem ate o prazo definido pelo bucket.
+- Defina retencao de ao menos 30 dias no banco e no bucket; ensaie restauracao em banco separado antes de atualizar producao.
 - Acompanhe logs da API e falhas de webhook; nao registre senhas, tokens de sessao, links de redefinicao ou segredos.
 
 ### Homologacao obrigatoria
@@ -105,7 +115,7 @@ Depois de validar a compra, renovação, falha de pagamento e cancelamento no mo
 2. Configurar o domínio, DNS, TLS, frontend, API e PostgreSQL de produção.
 3. Configurar e validar Stripe Checkout e webhooks no modo de teste, incluindo reenvio de eventos.
 4. Verificar o domínio de envio no Resend e homologar confirmação de e-mail e redefinição de senha.
-5. Validar isolamento de dados, cobrança, migrações e builds no pipeline e em staging. As alterações locais atuais ainda não foram validadas neste preparo.
+5. Validar isolamento de dados, cobranca, migracoes e builds no pipeline e em staging; rodar integracao somente com banco descartavel. O build do frontend e a validacao do schema Prisma passaram neste preparo.
 6. Configurar backup cifrado do PostgreSQL fora do app, retenção, alertas e ensaio de restauração.
 7. Confirmar termos, privacidade, suporte, dados do vendedor e politica de reembolso. A exclusao de conta ja esta disponivel em Configuracoes.
 8. Revisar conteúdo público e documentação, que ainda conservam referências antigas ao Monevo.

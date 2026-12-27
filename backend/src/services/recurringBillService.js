@@ -2,8 +2,57 @@ import { prisma } from '../lib/prisma.js'
 import { formatDateOnly as formatDate } from '../lib/dates.js'
 import { withSerializableRetry } from '../lib/prismaTransactions.js'
 import { assertActor, ownerWhere, parentOwnerWhere, assertOwnedResource } from '../lib/scoping.js'
+import { logger } from '../lib/logger.js'
 
 const toDate = value => new Date(`${value}T00:00:00.000Z`)
+
+function localToday() {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date())
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]))
+  return `${values.year}-${values.month}-${values.day}`
+}
+
+export function isBillDueOnDate(bill, today) {
+  const start = formatDate(bill.startDate)
+  const end = formatDate(bill.endDate)
+  if (today < start || (end && today > end)) return false
+  const startDate = new Date(`${start}T00:00:00.000Z`)
+  const currentDate = new Date(`${today}T00:00:00.000Z`)
+  const dayDiff = Math.round((currentDate - startDate) / 86400000)
+  if (bill.frequency === 'weekly' || bill.frequency === 'biweekly') {
+    const intervalDays = bill.frequency === 'weekly' ? 7 : 14
+    const startMonthDay = startDate.getUTCDate()
+    const currentMonthDay = currentDate.getUTCDate()
+    const dayInterval = Math.abs(currentMonthDay - startMonthDay)
+    const startMonthLastDay = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth() + 1, 0)).getUTCDate()
+    const currentMonthLastDay = new Date(Date.UTC(currentDate.getUTCFullYear(), currentDate.getUTCMonth() + 1, 0)).getUTCDate()
+    const monthEndAligned = startMonthDay === startMonthLastDay && currentMonthDay === currentMonthLastDay
+    return dayDiff % intervalDays === 0 || (monthEndAligned && dayInterval <= intervalDays)
+  }
+  const [year, month] = today.split('-').map(Number)
+  const [startYear, startMonth] = start.split('-').map(Number)
+  const monthDiff = (year - startYear) * 12 + month - startMonth
+  const interval = { monthly: 1, quarterly: 3, semiannual: 6, yearly: 12 }[bill.frequency]
+  if (!interval || monthDiff < 0 || monthDiff % interval !== 0) return false
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  const startDueDay = Math.min(Number(bill.dueDay), new Date(Date.UTC(startYear, startMonth, 0)).getUTCDate())
+  return Number(today.slice(8, 10)) === Math.min(startDueDay, lastDay)
+}
+
+export async function processAutomaticRecurringBills(today = localToday(), { db = prisma } = {}) {
+  const bills = await db.recurringBill.findMany({ where: { autoCreate: true }, select: { id: true, userId: true, frequency: true, startDate: true, endDate: true, dueDay: true } })
+  let created = 0
+  for (const bill of bills) {
+    if (!bill.userId || !isBillDueOnDate(bill, today)) continue
+    try {
+      const result = await createPendingOccurrence({ userId: bill.userId }, bill.id, today, db)
+      if (result.created) created += 1
+    } catch (error) {
+      logger.error({ err: error, recurringBillId: bill.id, dueDate: today }, 'Automatic recurring occurrence failed')
+    }
+  }
+  return { created, checked: bills.length, date: today }
+}
 
 function serializeTransaction(transaction) {
   return {
@@ -106,7 +155,8 @@ export async function createRecurringBill(actor, data) {
       frequency: data.frequency,
       startDate: toDate(data.startDate),
       endDate: data.endDate ? toDate(data.endDate) : null,
-      legacyStatusMigrated: data.legacyStatusMigrated ?? false
+      legacyStatusMigrated: data.legacyStatusMigrated ?? false,
+      autoCreate: data.autoCreate ?? false
     },
     include: billInclude
   })
@@ -146,7 +196,8 @@ export async function updateRecurringBill(actor, id, data) {
         startDate: toDate(data.startDate),
         endDate: data.endDate ? toDate(data.endDate) : null,
         legacyStatusMigrated:
-          data.legacyStatusMigrated ?? current.legacyStatusMigrated
+          data.legacyStatusMigrated ?? current.legacyStatusMigrated,
+        autoCreate: data.autoCreate ?? current.autoCreate
       },
       include: billInclude
     })
@@ -207,6 +258,36 @@ async function getOrCreateOccurrence(tx, actor, bill, date) {
       amount: bill.amount
     }
   })
+}
+
+async function createPendingOccurrence(actor, id, date, db = prisma) {
+  assertActor(actor)
+
+  return withSerializableRetry(async tx => {
+    const bill = await assertOwnedResource(tx, 'recurringBill', id, actor)
+    validateOccurrenceDate(bill, date)
+
+    const dueDate = toDate(date)
+    const existing = await tx.recurringBillOccurrence.findUnique({
+      where: {
+        recurringBillId_dueDate: {
+          recurringBillId: id,
+          dueDate
+        }
+      }
+    })
+    if (existing) return { created: false, occurrence: existing }
+
+    const occurrence = await tx.recurringBillOccurrence.create({
+      data: {
+        recurringBillId: bill.id,
+        dueDate,
+        amount: bill.amount
+      }
+    })
+
+    return { created: true, occurrence }
+  }, { retryOn: ['P2034', 'P2002'], client: db })
 }
 
 async function findLinkedTransaction(tx, actor, occurrence, billId, date) {

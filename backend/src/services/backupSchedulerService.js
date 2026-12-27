@@ -1,7 +1,7 @@
 import { logger } from '../lib/logger.js'
-import { createHash, createHmac } from 'node:crypto'
-import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto'
+import { access, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { exportSnapshot } from './maintenanceService.js'
 import { assertActor } from '../lib/scoping.js'
@@ -9,6 +9,71 @@ import { prisma } from '../lib/prisma.js'
 
 const DEFAULT_DIRECTORY = fileURLToPath(new URL('../../backups', import.meta.url))
 const DAY_MS = 24 * 60 * 60 * 1000
+const BACKUP_MAGIC = Buffer.from('NXB1')
+
+function backupEncryptionKey(env = process.env) {
+  const value = env.BACKUP_ENCRYPTION_KEY || ''
+  if (!/^[a-f\d]{64}$/i.test(value)) {
+    const error = new Error('BACKUP_ENCRYPTION_KEY deve conter 64 caracteres hexadecimais; backup sem chave foi bloqueado.')
+    error.code = 'BACKUP_ENCRYPTION_KEY_REQUIRED'
+    throw error
+  }
+  return Buffer.from(value, 'hex')
+}
+
+function encryptBackup(json, env = process.env) {
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', backupEncryptionKey(env), iv)
+  const encrypted = Buffer.concat([cipher.update(json, 'utf8'), cipher.final()])
+  return Buffer.concat([BACKUP_MAGIC, iv, cipher.getAuthTag(), encrypted])
+}
+
+export function decryptBackupPayload(payload, env = process.env) {
+  if (!Buffer.isBuffer(payload) || payload.length < 32 || !payload.subarray(0, 4).equals(BACKUP_MAGIC)) {
+    throw new Error('Invalid encrypted backup format.')
+  }
+  const decipher = createDecipheriv('aes-256-gcm', backupEncryptionKey(env), payload.subarray(4, 16))
+  decipher.setAuthTag(payload.subarray(16, 32))
+  return Buffer.concat([decipher.update(payload.subarray(32)), decipher.final()]).toString('utf8')
+}
+
+export async function encryptLegacyAutomaticBackups({ directory = DEFAULT_DIRECTORY } = {}) {
+  const root = resolve(directory)
+  let entries
+  try { entries = await readdir(root, { withFileTypes: true }) }
+  catch (error) { if (error?.code === 'ENOENT') return 0; throw error }
+  let converted = 0
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const userDir = resolve(root, entry.name)
+    if (dirname(userDir) !== root) continue
+    for (const name of await readdir(userDir)) {
+      if (!/^monevo-backup-\d{4}-\d{2}-\d{2}\.json$/.test(name)) continue
+      const source = join(userDir, name)
+      const target = `${source}.enc`
+      const plaintext = await readFile(source, 'utf8')
+      let encryptedExists = false
+      try { await access(target); encryptedExists = true } catch (error) { if (error?.code !== 'ENOENT') throw error }
+      if (encryptedExists) {
+        if (decryptBackupPayload(await readFile(target)) !== plaintext) throw new Error(`Encrypted backup verification failed: ${name}`)
+      } else {
+        const temporary = `${target}.${randomBytes(8).toString('hex')}.tmp`
+        try {
+          const ciphertext = encryptBackup(plaintext)
+          await writeFile(temporary, ciphertext, { flag: 'wx' })
+          if (decryptBackupPayload(await readFile(temporary)) !== plaintext) throw new Error(`Encrypted backup verification failed: ${name}`)
+          await rename(temporary, target)
+        } catch (error) {
+          await unlink(temporary).catch(() => {})
+          throw error
+        }
+      }
+      await unlink(source)
+      converted += 1
+    }
+  }
+  return converted
+}
 
 let timer = null
 let initialTimer = null
@@ -27,6 +92,16 @@ export function getAutomaticBackupStatus() {
   return { ...status }
 }
 
+export async function removeUserBackups(userId) {
+  if (typeof userId !== 'string' || !userId || userId.includes('/') || userId.includes('\\') || userId === '.' || userId === '..') {
+    throw new TypeError('Invalid backup owner identifier.')
+  }
+  const root = resolve(DEFAULT_DIRECTORY)
+  const target = resolve(root, userId)
+  if (dirname(target) !== root) throw new TypeError('Backup path escapes the configured directory.')
+  await rm(target, { recursive: true, force: true })
+}
+
 /**
  * Grava um snapshot de backup de um usuário específico em diretório separado
  * por userId (backups/<userId>/). Nome diário e retenção por dias.
@@ -39,19 +114,17 @@ export async function writeDailyBackup({
   client
 } = {}) {
   const { userId } = assertActor(actor)
+  backupEncryptionKey()
   const userDir = join(directory || DEFAULT_DIRECTORY, userId)
 
   await mkdir(userDir, { recursive: true })
 
   const snapshot = await exportSnapshot(actor, client)
   const dateKey = now.toISOString().slice(0, 10)
-  const file = join(userDir, `monevo-backup-${dateKey}.json`)
+  const file = join(userDir, `monevo-backup-${dateKey}.json.enc`)
 
-  await writeFile(
-    file,
-    JSON.stringify({ ...snapshot, kind: 'automatic', createdAt: now.toISOString() }, null, 2),
-    'utf8'
-  )
+  const encryptedBackup = encryptBackup(JSON.stringify({ ...snapshot, kind: 'automatic', createdAt: now.toISOString() }, null, 2))
+  await writeFile(file, encryptedBackup)
 
   const cutoff = new Date(now.getTime() - retentionDays * DAY_MS)
     .toISOString()
@@ -59,7 +132,7 @@ export async function writeDailyBackup({
   let pruned = 0
 
   for (const name of await readdir(userDir)) {
-    const match = /^monevo-backup-(\d{4}-\d{2}-\d{2})\.json$/.exec(name)
+    const match = /^monevo-backup-(\d{4}-\d{2}-\d{2})\.json(?:\.enc)?$/.exec(name)
     if (match && match[1] < cutoff) {
       await unlink(join(userDir, name))
       pruned += 1
@@ -101,7 +174,7 @@ export async function uploadBackupToS3(filePath, { userId, dateKey, env = proces
   const bucket = env.BACKUP_S3_BUCKET
   const region = env.BACKUP_S3_REGION || 'us-east-1'
   const endpoint = (env.BACKUP_S3_ENDPOINT || `https://s3.${region}.amazonaws.com`).replace(/\/+$/, '')
-  const key = `${userId}/monevo-backup-${dateKey}.json`
+  const key = `${userId}/monevo-backup-${dateKey}.json.enc`
 
   const body = await readFile(filePath)
   const payloadHash = sha256Hex(body)
@@ -125,7 +198,7 @@ export async function uploadBackupToS3(filePath, { userId, dateKey, env = proces
       Authorization: authorization,
       'x-amz-content-sha256': payloadHash,
       'x-amz-date': amzDate,
-      'content-type': 'application/json',
+      'content-type': 'application/octet-stream',
       'content-length': String(body.length)
     },
     body
@@ -149,7 +222,9 @@ export async function runAutomaticBackup({ actor, options = {}, runAll = false }
 
   running = task
     .then(result => {
-      status.lastSuccessAt = new Date().toISOString()
+      const failedUsers = Array.isArray(result) ? result.filter(item => item.error).length : 0
+      if (failedUsers) status.lastError = `${failedUsers} user backup(s) failed.`
+      else status.lastSuccessAt = new Date().toISOString()
       status.lastFile = Array.isArray(result)
         ? (result.find(item => item.file)?.file ?? null)
         : result.file
@@ -202,6 +277,12 @@ export function startAutomaticBackup({
       reason: 'Backup automático desativado por BACKUP_SCHEDULER_ENABLED=false.',
       intervalMs: null
     }
+  }
+
+  try { backupEncryptionKey() } catch (error) {
+    status.intervalMs = null
+    status.lastError = error.message
+    return { started: false, reason: error.message, intervalMs: null }
   }
 
   const tick = () => {

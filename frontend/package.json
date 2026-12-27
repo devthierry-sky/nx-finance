@@ -10,7 +10,7 @@
     "dev": "vite --bypass-lock",
     "build": "vite build",
     "lint": "oxlint",
-    "test": "node --test \"tests/**/*.test.js\"",
+    "test": "node --test --experimental-test-coverage \"tests/**/*.test.js\"",
     "e2e": "playwright test",
     "preview": "vite preview"
   },

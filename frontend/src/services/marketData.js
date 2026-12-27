@@ -1,19 +1,14 @@
 // Market Data Service for Monevo
 // Integrates with free APIs: brapi.dev (Brazilian stocks/FIIs/ETFs) and BCB (CDI rates)
 
-const BRAPI_BASE_URL = 'https://brapi.dev/api'
+import { apiClient } from './api/apiClient.js'
+
 const BCB_BASE_URL = 'https://api.bcb.gov.br/dados/serie/bcdata.sgs'
-const BRAPI_TOKEN = import.meta.env?.VITE_BRAPI_API_KEY
 const REQUEST_TIMEOUT_MS = 15000
 
 // Timeout evita loading infinito quando a fonte externa não responde.
-function marketFetch(url, { auth = false } = {}) {
-  const headers = auth && BRAPI_TOKEN
-    ? { Authorization: `Bearer ${BRAPI_TOKEN}` }
-    : undefined
-
+function marketFetch(url) {
   return fetch(url, {
-    ...(headers ? { headers } : {}),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   })
 }
@@ -65,35 +60,33 @@ function setCDICache(data) {
  * @returns {Promise<Object|null>} Quote data or null if unavailable
  */
 export async function fetchQuote(ticker) {
-  const cacheKey = `quote_${ticker.toUpperCase()}`
+  const symbol = String(ticker || '').trim().toUpperCase()
+  if (!symbol) return null
+
+  const cacheKey = `quote_${symbol}`
   const cached = getFromCache(cacheKey)
   if (cached) return cached
 
   try {
-    const response = await marketFetch(`${BRAPI_BASE_URL}/quote/${ticker.toUpperCase()}?interval=1d&range=1d`, { auth: true })
-    if (!response.ok) {
-      if (response.status === 429) {
-        console.warn(`Rate limited for ${ticker}`)
-      }
-      return null
+    // VITE_* variables are sent to browsers. The provider token stays on the backend.
+    const quote = await apiClient.get(
+      `/market-data/quotes/${encodeURIComponent(symbol)}`,
+      { timeoutMs: REQUEST_TIMEOUT_MS }
+    )
+    if (!quote?.ticker || !Number.isFinite(Number(quote.price))) return null
+
+    const result = {
+      ticker: quote.ticker,
+      price: Number(quote.price),
+      change: quote.change,
+      changePercent: quote.changePercent,
+      currency: quote.currency,
+      marketTime: quote.marketTime,
+      shortName: quote.shortName,
+      longName: quote.longName
     }
-    const data = await response.json()
-    if (data.results && data.results.length > 0) {
-      const quote = data.results[0]
-      const result = {
-        ticker: quote.symbol,
-        price: quote.regularMarketPrice,
-        change: quote.regularMarketChange,
-        changePercent: quote.regularMarketChangePercent,
-        currency: quote.currency,
-        marketTime: quote.regularMarketTime,
-        shortName: quote.shortName,
-        longName: quote.longName
-      }
-      setCache(cacheKey, result)
-      return result
-    }
-    return null
+    setCache(cacheKey, result)
+    return result
   } catch (error) {
     console.error(`Error fetching quote for ${ticker}:`, error)
     return null

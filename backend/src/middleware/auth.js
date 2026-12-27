@@ -3,6 +3,15 @@ import { validateSession } from '../services/authSessionService.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const safeMethods = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+function assertHttpsOrigin(name, value) {
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error()
+  } catch {
+    throw new Error(`${name} must be an HTTPS origin without a path in production.`)
+  }
+}
 export function parseCookies(header = '') {
   const cookies = {}
   for (const part of String(header).split(';')) {
@@ -25,11 +34,14 @@ export function assertAuthConfig(env = process.env) {
     if (!env.OIDC_ISSUER || !env.OIDC_CLIENT_ID) throw new Error('OIDC_ISSUER and OIDC_CLIENT_ID are required when OIDC is configured.')
     if (!env.API_ORIGIN) throw new Error('API_ORIGIN is required in production when OIDC is configured.')
     if (Buffer.byteLength(env.OIDC_STATE_SECRET || '', 'utf8') < 32) throw new Error('OIDC_STATE_SECRET must be at least 32 bytes in production.')
+    assertHttpsOrigin('APP_ORIGIN', env.APP_ORIGIN || '')
+    assertHttpsOrigin('API_ORIGIN', env.API_ORIGIN)
   }
   if (env.NODE_ENV === 'production' && env.REQUIRE_VERIFIED_EMAIL === 'true') {
     if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL || !env.APP_ORIGIN) {
       throw new Error('REQUIRE_VERIFIED_EMAIL requires RESEND_API_KEY, RESEND_FROM_EMAIL and APP_ORIGIN in production.')
     }
+    assertHttpsOrigin('APP_ORIGIN', env.APP_ORIGIN)
   }
   return mode
 }

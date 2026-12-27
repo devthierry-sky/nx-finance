@@ -83,3 +83,24 @@ export async function revokeSession({ db, token, now = new Date() } = {}) {
   })
   return result.count > 0
 }
+
+export async function listUserSessions({ db, userId, now = new Date() } = {}) {
+  requireDb(db)
+  if (typeof userId !== 'string' || !userId) throw new TypeError('userId must be a non-empty string')
+  validDate(now, 'now')
+  return db.userSession.findMany({
+    where: { userId, revokedAt: null, expiresAt: { gt: now } },
+    select: { id: true, createdAt: true, expiresAt: true },
+    orderBy: { createdAt: 'desc' }
+  })
+}
+
+export async function revokeSessionById({ db, userId, sessionId, now = new Date() } = {}) {
+  requireDb(db)
+  if (typeof userId !== 'string' || !userId || typeof sessionId !== 'string' || !sessionId) return false
+  validDate(now, 'now')
+  const result = await db.userSession.updateMany({
+    where: { id: sessionId, userId, revokedAt: null }, data: { revokedAt: now }
+  })
+  return result.count > 0
+}

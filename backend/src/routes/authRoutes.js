@@ -1,10 +1,16 @@
 import { Router } from 'express'
 import { optionalAuth, requireAuth, requireCsrfProtection } from '../middleware/auth.js'
-import { createRateLimiter } from '../middleware/security.js'
+import { createDatabaseRateLimiter } from '../middleware/security.js'
 import * as controller from '../controllers/authController.js'
 const router = Router()
-const passwordAuthLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 12 })
+const passwordAuthLimiter = createDatabaseRateLimiter({ windowMs: 15 * 60_000, max: 12, namespace: 'auth-sensitive' })
 router.get('/session', optionalAuth, controller.session)
+router.get('/sessions', requireAuth, controller.sessions)
+router.delete('/sessions/:id', requireAuth, controller.revokeOtherSession)
+router.post('/totp/challenge', passwordAuthLimiter, requireCsrfProtection, controller.totpChallenge)
+router.post('/totp/setup', requireAuth, controller.startTotp)
+router.post('/totp/confirm', passwordAuthLimiter, requireAuth, controller.confirmTotp)
+router.post('/totp/disable', passwordAuthLimiter, requireAuth, controller.disableTotpHandler)
 router.get('/providers', controller.providers)
 router.post('/logout', optionalAuth, requireCsrfProtection, controller.logout)
 router.post('/register', passwordAuthLimiter, requireCsrfProtection, controller.register)

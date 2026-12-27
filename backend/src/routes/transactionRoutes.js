@@ -4,6 +4,7 @@ import * as transactionController from '../controllers/transactionController.js'
 const router = Router()
 
 router.get('/', transactionController.getAll)
+router.get('/category-stats', transactionController.getCategoryStats)
 router.get('/:id', transactionController.getById)
 router.post('/', transactionController.create)
 router.put('/:id', transactionController.update)

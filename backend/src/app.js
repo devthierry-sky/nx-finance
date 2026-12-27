@@ -15,14 +15,28 @@ import maintenanceRoutes from './routes/maintenanceRoutes.js'
 import authRoutes from './routes/authRoutes.js'
 import waitlistRoutes from './routes/waitlistRoutes.js'
 import billingRoutes from './routes/billingRoutes.js'
+import creditCardRoutes from './routes/creditCardRoutes.js'
+import auditEventRoutes from './routes/auditEventRoutes.js'
 import { webhookHandler } from './controllers/billingController.js'
+import { getAutomaticBackupStatus } from './services/backupSchedulerService.js'
 import { requireAuth } from './middleware/auth.js'
 import {
   createRateLimiter,
+  createDatabaseRateLimiter,
   securityHeaders
 } from './middleware/security.js'
 
 const app = express()
+
+function parseTrustedProxySetting(value) {
+  const setting = String(value || '').trim()
+  if (!setting || setting === 'false') return false
+  if (setting === 'true') throw new Error('TRUST_PROXY=true is unsafe; specify a hop count or trusted proxy addresses.')
+  if (/^\d+$/.test(setting)) return Number(setting)
+  return setting.split(',').map(item => item.trim()).filter(Boolean)
+}
+
+app.set('trust proxy', parseTrustedProxySetting(process.env.TRUST_PROXY))
 
 app.disable('x-powered-by')
 
@@ -65,12 +79,13 @@ app.options(/.*/, cors({
 
 const apiLimiter = createRateLimiter({ windowMs: 60_000, max: 300 })
 const maintenanceLimiter = createRateLimiter({ windowMs: 60_000, max: 20 })
+const webhookLimiter = createDatabaseRateLimiter({ windowMs: 60_000, max: 60, namespace: 'stripe-webhook' })
 
 // Stripe exige o corpo HTTP original para validar a assinatura do webhook.
 app.post(
   '/api/billing/webhook/:provider',
+  webhookLimiter,
   express.raw({ type: 'application/json', limit: '1mb' }),
-  apiLimiter,
   webhookHandler
 )
 
@@ -78,17 +93,19 @@ app.post(
 // Precisa ser montada antes do parser global (limite menor).
 app.use(
   '/api/maintenance',
-  express.json({ limit: '10mb' }),
   maintenanceLimiter,
+  express.json({ limit: '10mb' }),
   requireAuth,
   maintenanceRoutes
 )
 
-app.use(express.json({ limit: '1mb' }))
 app.use('/api', apiLimiter)
+app.use(express.json({ limit: '1mb' }))
 app.use('/api/auth', authRoutes)
 app.use('/api/waitlist', waitlistRoutes)
 app.use('/api/billing', billingRoutes)
+app.use('/api/credit-cards', requireAuth, creditCardRoutes)
+app.use('/api/audit-events', requireAuth, auditEventRoutes)
 
 app.use('/api/categories', requireAuth, categoryRoutes)
 app.use('/api/transactions', requireAuth, transactionRoutes)
@@ -105,13 +122,21 @@ app.use('/api/market-data', marketDataRoutes)
 app.get('/api/health', async (req, res) => {
   try {
     await prisma.$queryRaw`SELECT 1`
+    const backup = getAutomaticBackupStatus()
 
     res.status(200).json({
       status: 'ok',
       message: 'NX FINANCE API is running',
       database: 'connected',
       uptimeSeconds: Math.floor(process.uptime()),
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
+      backups: {
+        configured: Boolean(backup.intervalMs),
+        running: backup.running,
+        lastRunAt: backup.lastRunAt,
+        lastSuccessAt: backup.lastSuccessAt,
+        failed: Boolean(backup.lastError)
+      }
     })
   } catch (error) {
     logger.error({ err: error }, 'Health check error')

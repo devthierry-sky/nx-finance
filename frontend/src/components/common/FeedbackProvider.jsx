@@ -5,12 +5,13 @@
   useRef,
   useState
 } from 'react'
-import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'
+import { AlertTriangle, Info, X } from 'lucide-react'
+import { SuccessIcon } from './AnimatedStateIcons'
 import { ConfirmDialog } from './Modal'
 import { FeedbackContext } from './feedbackContext'
 
 const TOAST_ICONS = {
-  success: CheckCircle2,
+  success: SuccessIcon,
   error: AlertTriangle,
   warning: AlertTriangle,
   info: Info

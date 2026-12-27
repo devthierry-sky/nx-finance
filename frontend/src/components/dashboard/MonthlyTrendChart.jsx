@@ -5,7 +5,7 @@ function formatMonthLabel(month) {
   return `${getMonthShortName(monthNumber)}/${String(year).slice(-2)}`
 }
 
-function MonthlyTrendChart({ trend, formatMoney = String }) {
+function MonthlyTrendChart({ trend, formatMoney = String, onSelectMonth }) {
   const items = Array.isArray(trend) ? trend : []
   const formatValue = typeof formatMoney === 'function' ? formatMoney : String
   const maxValue = Math.max(
@@ -47,12 +47,13 @@ function MonthlyTrendChart({ trend, formatMoney = String }) {
               const ariaLabel = `${label}: receitas ${formatValue(income)}, despesas ${formatValue(expense)}, saldo ${formatValue(balance)}`
 
               return (
-                <div
+                <button
                   key={item.month}
                   className="trend-month"
-                  role="img"
-                  tabIndex={0}
                   aria-label={ariaLabel}
+                  title={`Ver movimentações de ${label}`}
+                  type="button"
+                  onClick={() => onSelectMonth?.(item.month)}
                 >
                   <div className="trend-tooltip" aria-hidden="true">
                     <span className="trend-tooltip-row">
@@ -81,7 +82,7 @@ function MonthlyTrendChart({ trend, formatMoney = String }) {
                   </div>
 
                   <span className="trend-month-label" aria-hidden="true">{label}</span>
-                </div>
+                </button>
               )
             })}
           </div>

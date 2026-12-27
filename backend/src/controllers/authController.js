@@ -2,11 +2,12 @@ import { logger } from '../lib/logger.js'
 import { createHash, randomBytes } from 'node:crypto'
 
 import { prisma } from '../lib/prisma.js'
-import { createSession, revokeSession } from '../services/authSessionService.js'
+import { createSession, revokeSession, listUserSessions, revokeSessionById } from '../services/authSessionService.js'
 import { findOrCreateUserByExternalIdentity } from '../services/authIdentityService.js'
 import { hashPassword, verifyPassword } from '../services/passwordAuthService.js'
 import {
   isEmailVerificationRequired,
+  requestEmailVerification as requestVerificationByEmail,
   requestPasswordReset,
   resetPassword,
   sendVerificationEmail,
@@ -16,6 +17,8 @@ import { deleteAccount } from '../services/accountService.js'
 import { OidcProviderAdapter, createOidcTx, serializeOidcTx, deserializeOidcTx, OIDC_TX_COOKIE } from '../services/oidcAdapter.js'
 import { clearSessionCookie, parseCookies, sessionCookie } from '../middleware/auth.js'
 import { z } from 'zod'
+import { beginTotpEnrollment, confirmTotpEnrollment, disableTotp, issueTotpChallenge, completeTotpChallenge } from '../services/totpService.js'
+import { recordAuditEvent } from '../services/auditEventService.js'
 
 const SESSION_TTL_DAYS = 7
 const credentialsSchema = z.object({
@@ -24,6 +27,20 @@ const credentialsSchema = z.object({
 })
 const emailSchema = z.object({ email: z.string().trim().email().max(254) })
 const resetSchema = z.object({ token: z.string().min(32).max(256), password: z.string().min(12).max(128) })
+const totpCodeSchema = z.object({ code: z.string().regex(/^(?:\d{6}|[a-f\d]{4}(?:-[a-f\d]{4}){3})$/i) })
+
+function totpChallengeCookie(token, expiresAt) {
+  return `nx_totp_challenge=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/api/auth/totp/challenge;${process.env.NODE_ENV === 'production' ? ' Secure;' : ''} Expires=${expiresAt.toUTCString()}`
+}
+function clearTotpChallengeCookie() {
+  return `nx_totp_challenge=; HttpOnly; SameSite=Lax; Path=/api/auth/totp/challenge; Max-Age=0;${process.env.NODE_ENV === 'production' ? ' Secure;' : ''}`
+}
+
+async function requireTotpChallenge(res, userId) {
+  const challenge = await issueTotpChallenge({ db: prisma, userId })
+  res.setHeader('Set-Cookie', totpChallengeCookie(challenge.token, challenge.expiresAt))
+  return res.status(202).json({ success: true, mfaRequired: true })
+}
 
 function issueSession(res, userId) {
   const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000)
@@ -77,7 +94,7 @@ export async function passwordLogin(req, res, next) {
   try {
     const user = await prisma.user.findUnique({
       where: { email: credentials.email },
-      select: { id: true, passwordHash: true, emailVerifiedAt: true }
+      select: { id: true, passwordHash: true, emailVerifiedAt: true, totpEnabledAt: true }
     })
     const valid = await verifyPassword(credentials.password, user?.passwordHash)
     if (!user || !valid) {
@@ -86,7 +103,9 @@ export async function passwordLogin(req, res, next) {
     if (isEmailVerificationRequired() && !user.emailVerifiedAt) {
       return res.status(403).json({ error: 'Confirme seu e-mail antes de entrar.', code: 'EMAIL_NOT_VERIFIED' })
     }
+    if (user.totpEnabledAt) return await requireTotpChallenge(res, user.id)
     await issueSession(res, user.id)
+    await recordAuditEvent(user.id, 'auth.password_login')
     return res.json({ success: true, authenticated: true })
   } catch (error) {
     return next(error)
@@ -98,8 +117,7 @@ export async function requestEmailVerification(req, res, next) {
   if (!parsed.success) return res.status(400).json({ error: 'Informe um e-mail válido.', code: 'INVALID_EMAIL' })
   try {
     const email = parsed.data.email.toLowerCase()
-    const user = await prisma.user.findUnique({ where: { email } })
-    if (user && !user.emailVerifiedAt) await sendVerificationEmail({ db: prisma, user })
+    await requestVerificationByEmail({ db: prisma, email })
     return res.json({ success: true, message: 'Se a conta ainda precisar de confirmação, enviaremos um link para o e-mail informado.' })
   } catch (error) { return next(error) }
 }
@@ -184,7 +202,7 @@ function unavailable(res) {
 export async function session(req, res) {
   const user = req.auth ? await prisma.user.findUnique({
     where: { id: req.auth.userId },
-    select: { email: true, emailVerifiedAt: true }
+    select: { email: true, emailVerifiedAt: true, totpEnabledAt: true }
   }) : null
   return res.json({
     authenticated: Boolean(req.auth),
@@ -193,6 +211,7 @@ export async function session(req, res) {
       id: req.auth.userId,
       email: user?.email || null,
       emailVerified: Boolean(user?.emailVerifiedAt),
+      twoFactorEnabled: Boolean(user?.totpEnabledAt),
       emailVerificationRequired: isEmailVerificationRequired()
     } : null,
     session: req.auth ? { id: req.auth.sessionId } : null
@@ -214,6 +233,64 @@ export async function logout(req, res, next) {
     if (token) await revokeSession({ db: prisma, token })
     res.setHeader('Set-Cookie', clearSessionCookie())
     return res.json({ success: true })
+  } catch (error) { return next(error) }
+}
+
+export async function sessions(req, res, next) {
+  try { return res.json(await listUserSessions({ db: prisma, userId: req.auth.userId })) }
+  catch (error) { return next(error) }
+}
+
+export async function revokeOtherSession(req, res, next) {
+  try {
+    if (req.params.id === req.auth.sessionId) return res.status(400).json({ error: 'Use sair para encerrar a sessão atual.' })
+    const revoked = await revokeSessionById({ db: prisma, userId: req.auth.userId, sessionId: req.params.id })
+    if (!revoked) return res.status(404).json({ error: 'Sessão não encontrada ou já encerrada.' })
+    return res.json({ success: true })
+  } catch (error) { return next(error) }
+}
+
+export async function startTotp(req, res, next) {
+  try { return res.json(await beginTotpEnrollment({ db: prisma, userId: req.auth.userId })) }
+  catch (error) {
+    if (error.code === 'TOTP_KEY_NOT_CONFIGURED') return res.status(503).json({ error: 'O administrador ainda não configurou a chave de segurança do 2FA.', code: error.code })
+    if (error.code === 'TOTP_ALREADY_ENABLED') return res.status(409).json({ error: error.message, code: error.code })
+    return next(error)
+  }
+}
+
+export async function confirmTotp(req, res, next) {
+  const parsed = totpCodeSchema.safeParse(req.body)
+  if (!parsed.success) return res.status(400).json({ error: 'Informe o código de seis dígitos do aplicativo autenticador.' })
+  try {
+    const result = await confirmTotpEnrollment({ db: prisma, userId: req.auth.userId, code: parsed.data.code })
+    return result ? res.json({ success: true, recoveryCodes: result.recoveryCodes }) : res.status(400).json({ error: 'Código inválido ou configuração expirada.' })
+  } catch (error) {
+    if (error.code === 'TOTP_KEY_NOT_CONFIGURED') return res.status(503).json({ error: 'O administrador ainda não configurou a chave de segurança do 2FA.', code: error.code })
+    return next(error)
+  }
+}
+
+export async function disableTotpHandler(req, res, next) {
+  const parsed = totpCodeSchema.safeParse(req.body)
+  if (!parsed.success) return res.status(400).json({ error: 'Informe o código de seis dígitos do aplicativo autenticador.' })
+  try {
+    const disabled = await disableTotp({ db: prisma, userId: req.auth.userId, code: parsed.data.code })
+    return disabled ? res.json({ success: true }) : res.status(400).json({ error: 'Código inválido.' })
+  } catch (error) { return next(error) }
+}
+
+export async function totpChallenge(req, res, next) {
+  const parsed = totpCodeSchema.safeParse(req.body)
+  if (!parsed.success) return res.status(400).json({ error: 'Informe o código de seis dígitos do aplicativo autenticador.' })
+  try {
+    const token = parseCookies(req.headers?.cookie).nx_totp_challenge
+    const userId = await completeTotpChallenge({ db: prisma, token, code: parsed.data.code })
+    if (!userId) return res.status(401).json({ error: 'Código inválido ou etapa de verificação expirada.', code: 'INVALID_TOTP' })
+    const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 86400000)
+    const { token: sessionToken } = await createSession({ db: prisma, userId, expiresAt })
+    res.setHeader('Set-Cookie', [clearTotpChallengeCookie(), sessionCookie(sessionToken, expiresAt)])
+    return res.json({ success: true, authenticated: true })
   } catch (error) { return next(error) }
 }
 
@@ -325,6 +402,13 @@ export async function callback(req, res) {
       email: identity.claims?.email,
       emailVerified: identity.claims?.emailVerified === true
     })
+
+    const accountSecurity = await prisma.user.findUnique({ where: { id: user.id }, select: { totpEnabledAt: true } })
+    if (accountSecurity?.totpEnabledAt) {
+      const challenge = await issueTotpChallenge({ db: prisma, userId: user.id })
+      res.setHeader('Set-Cookie', totpChallengeCookie(challenge.token, challenge.expiresAt))
+      return redirectToApp(req, res, `/entrar?mfa=1&returnTo=${encodeURIComponent(returnTo)}`)
+    }
 
     const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000)
     const { token, session } = await createSession({ db: prisma, userId: user.id, expiresAt })

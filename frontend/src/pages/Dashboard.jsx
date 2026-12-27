@@ -6,7 +6,7 @@ import { usePersistentState } from '../hooks/usePersistentState'
 import { useMonth } from '../context/monthState'
 import { useValueVisibility, maskValue } from '../context/valueVisibility'
 import { formatCurrency, getMonthName } from '../utils/formatters'
-import { getBalance, getBudgetProgress, getExpensesByCategory } from '../services/calculations'
+import { getBalance, getBudgetProgress, getExpensesByCategory, getGoalProgress } from '../services/calculations'
 import { buildDashboardInsights } from '../services/dashboardInsights'
 import { getFutureMonthsForecast } from '../services/futureBills'
 import {
@@ -43,7 +43,8 @@ const EMPTY_DATA = {
   categories: [],
   bills: [],
   goals: [],
-  investmentOverview: {}
+  investmentOverview: {},
+  creditCards: []
 }
 
 function formatChangePercent(changePercent) {
@@ -109,16 +110,19 @@ function Dashboard({ onNavigate }) {
   }, [])
 
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
-    const [transactions, budgets, categories, bills, goals, investmentOverview] = await Promise.all([
-      dataService.transactions.getAll({ signal }),
+    const fromMonth = shiftMonth(mesSelecionado, -12)
+    const toMonth = shiftMonth(mesSelecionado, 2)
+    const [transactions, budgets, categories, bills, goals, investmentOverview, creditCards] = await Promise.all([
+      dataService.transactions.getRange(fromMonth, toMonth, { signal }),
       dataService.budgets.getAll({ signal }),
       dataService.categories.getAll({ signal }),
       dataService.recurringBills.getAll({ signal }),
       dataService.goals.getAll({ signal }),
-      dataService.investments.getOverview({ signal })
+      dataService.investments.getOverview({ signal }),
+      dataService.creditCards.getAll({ signal })
     ])
-    return { transactions, budgets, categories, bills, goals, investmentOverview }
-  }, [])
+    return { transactions, budgets, categories, bills, goals, investmentOverview, creditCards }
+  }, [mesSelecionado])
 
   const transactions = data?.transactions ?? EMPTY_DATA.transactions
   const budgets = data?.budgets ?? EMPTY_DATA.budgets
@@ -126,6 +130,7 @@ function Dashboard({ onNavigate }) {
   const bills = data?.bills ?? EMPTY_DATA.bills
   const goals = data?.goals ?? EMPTY_DATA.goals
   const investmentOverview = data?.investmentOverview ?? EMPTY_DATA.investmentOverview
+  const creditCards = data?.creditCards ?? EMPTY_DATA.creditCards
 
   const formatMoney = useCallback(
     (value) => maskValue(formatCurrency(Number(value) || 0), hideValues),
@@ -160,6 +165,15 @@ function Dashboard({ onNavigate }) {
   const monthlyInvestmentTotal = Number(investmentOverview.summary?.monthlyTotals?.[mesSelecionado]) || 0
   const previousMonthInvestmentTotal = Number(investmentOverview.summary?.monthlyTotals?.[previousMonth]) || 0
   const portfolioNetInvested = Number(investmentOverview.summary?.netInvested) || 0
+  const dashboardGoalSummary = useMemo(() => {
+    const progress = getGoalProgress(goals)
+    const nextGoal = progress
+      .filter(goal => !goal.isCompleted)
+      .sort((a, b) => String(a.deadline || '').localeCompare(String(b.deadline || '')))[0]
+    if (nextGoal) return `${nextGoal.name}: ${nextGoal.percentage}%`
+    if (progress.length > 0) return `${progress.length} ${progress.length === 1 ? 'meta concluída' : 'metas concluídas'}`
+    return 'Nenhuma meta cadastrada'
+  }, [goals])
 
   const savingsRate = getSavingsRate(monthlyTotals.income, monthlyTotals.balance)
   const balanceComparison = getComparison(monthlyTotals.balance, previousMonthTotals.balance, previousMonthLabel)
@@ -228,6 +242,10 @@ function Dashboard({ onNavigate }) {
     mesSelecionado,
     formatMoney
   ])
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('monevo:alerts-updated', { detail: { insights } }))
+  }, [insights])
 
   const monthlyTrend = useMemo(
     () => getMonthlyTrend(transactions, mesSelecionado, 12),
@@ -309,8 +327,8 @@ function Dashboard({ onNavigate }) {
   }
 
   const futureForecast = useMemo(
-    () => getFutureMonthsForecast(transactions, bills, categories, mesSelecionado, 2),
-    [transactions, bills, categories, mesSelecionado]
+    () => getFutureMonthsForecast(transactions, bills, categories, mesSelecionado, 2, creditCards),
+    [transactions, bills, categories, mesSelecionado, creditCards]
   )
   const currentMonthPendingBills = futureForecast[0]?.recurringTotal ?? 0
   const freeBalance = monthlyTotals.balance - currentMonthPendingBills
@@ -431,11 +449,20 @@ function Dashboard({ onNavigate }) {
             ))}
           </section>
 
-          {nextMonthForecast.total > 0 && (
+          {(nextMonthForecast.total > 0 || nextMonthForecast.incomeTotal > 0) && (
             <div className="dashboard-future-strip">
               <div className="dashboard-future-strip-info">
                 <span className="dashboard-future-strip-label">Próximo mês (previsto):</span>
-                <strong className="dashboard-future-strip-value">{formatMoney(nextMonthForecast.total)}</strong>
+                {nextMonthForecast.total > 0 ? (
+                  <strong className="dashboard-future-strip-value">Despesas {formatMoney(nextMonthForecast.total)}</strong>
+                ) : (
+                  <strong className="dashboard-future-strip-value is-income">Receitas {formatMoney(nextMonthForecast.incomeTotal)}</strong>
+                )}
+                {nextMonthForecast.total > 0 && nextMonthForecast.incomeTotal > 0 && (
+                  <span className="dashboard-future-strip-meta">
+                    Receitas {formatMoney(nextMonthForecast.incomeTotal)} · saldo previsto {formatMoney(nextMonthForecast.projectedBalance)}
+                  </span>
+                )}
                 <span className="dashboard-future-strip-meta">
                   · {nextMonthForecast.items.length} {nextMonthForecast.items.length === 1 ? 'lançamento' : 'lançamentos'}
                 </span>
@@ -453,7 +480,7 @@ function Dashboard({ onNavigate }) {
               <div className="section-header">
                 <div>
                   <h2 id="budget-title" className="section-title">Resumo do orçamento</h2>
-                  <p className="section-subtitle">Categorias ordenadas por risco de estouro</p>
+                  <p className="section-subtitle">Veja quais categorias estão perto de passar do limite</p>
                 </div>
               </div>
               <BudgetProgress
@@ -486,7 +513,11 @@ function Dashboard({ onNavigate }) {
             </section>
           </div>
 
-          <MonthlyTrendChart trend={monthlyTrend} formatMoney={formatMoney} />
+          <MonthlyTrendChart
+            trend={monthlyTrend}
+            formatMoney={formatMoney}
+            onSelectMonth={(monthYear) => handleDrillDown({ type: 'all', monthYear })}
+          />
 
           <div className="dashboard-secondary-grid">
             <section aria-label="Contas recorrentes">
@@ -516,7 +547,17 @@ function Dashboard({ onNavigate }) {
               onClick={() => setShowWidgets(prev => !prev)}
               aria-expanded={showWidgets}
             >
-              <span>Metas e carteira de investimentos</span>
+              <span className="dashboard-widgets-toggle-copy">
+                <span className="dashboard-widgets-toggle-title">Metas e investimentos</span>
+                <span className="dashboard-widgets-toggle-summary">
+                  <span>Meta: {dashboardGoalSummary}</span>
+                  <span>
+                    Patrimônio: {investmentOverview.summary?.currentValue !== null && investmentOverview.summary?.currentValue !== undefined
+                      ? formatMoney(investmentOverview.summary.currentValue)
+                      : 'Sem investimentos cadastrados'}
+                  </span>
+                </span>
+              </span>
               {showWidgets ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
             </button>
 

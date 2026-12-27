@@ -56,8 +56,6 @@ export function NxBrandMark({
 export function NxBrandLogo({
   size = 32,
   showWordmark = true,
-  showBadge = false,
-  badgeText = '360°',
   monochrome = false,
   className = ''
 }) {
@@ -106,21 +104,6 @@ export function NxBrandLogo({
         >
           FINANCE
         </span>
-        {showBadge && (
-          <span
-            style={{
-              fontSize: '11px',
-              fontWeight: 600,
-              padding: '2px 6px',
-              borderRadius: 'var(--radius-sm)',
-              backgroundColor: 'var(--color-brand-primary-subtle)',
-              border: '1px solid var(--color-brand-primary-border)',
-              color: 'var(--color-info)'
-            }}
-          >
-            {badgeText}
-          </span>
-        )}
       </span>
     </span>
   )

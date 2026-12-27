@@ -33,6 +33,8 @@ export function LoginPage() {
   const [statusNotice, setStatusNotice] = useState(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [mfaRequired, setMfaRequired] = useState(() => new URLSearchParams(window.location.search).get('mfa') === '1')
+  const [totpCode, setTotpCode] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [googleEnabled, setGoogleEnabled] = useState(false)
@@ -84,6 +86,14 @@ export function LoginPage() {
     }
     setSubmitting(true)
     try {
+      if (mfaRequired) {
+        await apiClient.post('/auth/totp/challenge', { code: totpCode })
+        const url = new URL(window.location.href)
+        url.searchParams.delete('mfa')
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+        goToApp()
+        return
+      }
       if (authMode === 'forgot') {
         await apiClient.post('/auth/password/reset/request', { email: email.trim() })
         setStatusNotice('Se existir uma conta para esse e-mail, enviaremos um link de redefinição.')
@@ -102,6 +112,13 @@ export function LoginPage() {
         return
       }
       const result = await apiClient.post(authMode === 'register' ? '/auth/register' : '/auth/password', { email: email.trim(), password })
+      if (result.mfaRequired) {
+        setMfaRequired(true)
+        setPassword('')
+        setTotpCode('')
+        setStatusNotice('Digite o código atual do seu aplicativo autenticador.')
+        return
+      }
       if (result.verificationRequired) {
         setAuthMode('login')
         setStatusNotice('Enviamos um link de confirmação para seu e-mail. Confirme o endereço antes de entrar.')
@@ -167,7 +184,7 @@ export function LoginPage() {
       <main className={`auth-main ${authMode === 'register' ? 'auth-main-wide' : ''}`}>
         <div className="auth-form-col">
           <div className="auth-brand">
-            <NxBrandLogo size={36} showBadge={false} />
+            <NxBrandLogo size={36} />
           </div>
 
           <h1 className="auth-title">
@@ -187,7 +204,7 @@ export function LoginPage() {
           )}
           {statusNotice && <p className="form-hint" role="status">{statusNotice}</p>}
 
-          {!['forgot', 'reset'].includes(authMode) && <button
+          {!mfaRequired && !['forgot', 'reset'].includes(authMode) && <button
             type="button"
             onClick={login}
             disabled={loading || submitting || providersLoading || !googleEnabled}
@@ -197,16 +214,20 @@ export function LoginPage() {
             <span className="auth-google-mark" aria-hidden="true">G</span>
             {providersLoading ? 'Verificando Google…' : 'Continuar com Google'}
           </button>}
-          {!['forgot', 'reset'].includes(authMode) && !providersLoading && !googleEnabled && (
+          {!mfaRequired && !['forgot', 'reset'].includes(authMode) && !providersLoading && !googleEnabled && (
             <p id="auth-google-status" className="auth-provider-note">
               Google ainda não foi configurado neste servidor.
             </p>
           )}
 
-          {!['forgot', 'reset'].includes(authMode) && <div className="auth-divider" aria-hidden="true"><span>ou use seu e-mail</span></div>}
+          {!mfaRequired && !['forgot', 'reset'].includes(authMode) && <div className="auth-divider" aria-hidden="true"><span>ou use seu e-mail</span></div>}
 
           <form className="auth-form" onSubmit={submitPasswordAuth}>
-            {authMode !== 'reset' && <label className="auth-field">
+            {mfaRequired ? <label className="auth-field">
+              <span>Código do aplicativo ou código de emergência</span>
+              <input type="text" inputMode="text" autoComplete="one-time-code" value={totpCode} onChange={event => setTotpCode(event.target.value.toUpperCase().replace(/[^A-F0-9-]/g, '').slice(0, 19))} minLength={6} maxLength={19} pattern="(?:[0-9]{6}|[A-F0-9]{4}(?:-[A-F0-9]{4}){3})" required autoFocus />
+              <small>Use o código temporário ou um código de recuperação (cada código de recuperação funciona uma única vez).</small>
+            </label> : authMode !== 'reset' && <label className="auth-field">
               <span>E-mail</span>
               <input
                 type="email"
@@ -219,7 +240,7 @@ export function LoginPage() {
                 required
               />
             </label>}
-            {!['forgot'].includes(authMode) && <label className="auth-field">
+            {!mfaRequired && !['forgot'].includes(authMode) && <label className="auth-field">
               <span>{authMode === 'reset' ? 'Nova senha' : 'Senha'}</span>
               <input
                 type="password"
@@ -234,7 +255,7 @@ export function LoginPage() {
               />
               {authMode !== 'login' && <small>Use pelo menos 12 caracteres.</small>}
             </label>}
-            {(authMode === 'register' || authMode === 'reset') && (
+            {!mfaRequired && (authMode === 'register' || authMode === 'reset') && (
               <label className="auth-field">
                 <span>Confirmar senha</span>
                 <input
@@ -256,7 +277,7 @@ export function LoginPage() {
               disabled={loading || submitting}
               className="auth-login-btn"
             >
-              {submitting ? 'Aguarde…' : authMode === 'register' ? 'Criar conta' : authMode === 'forgot' ? 'Enviar link' : authMode === 'reset' ? 'Atualizar senha' : 'Entrar com e-mail'}
+              {submitting ? 'Aguarde…' : mfaRequired ? 'Verificar código' : authMode === 'register' ? 'Criar conta' : authMode === 'forgot' ? 'Enviar link' : authMode === 'reset' ? 'Atualizar senha' : 'Entrar com e-mail'}
               {!submitting && <ArrowRight size={17} aria-hidden="true" />}
             </Button>
           </form>

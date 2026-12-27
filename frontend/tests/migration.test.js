@@ -75,6 +75,7 @@ test('payload preserva IDs, relacionamentos e normaliza conta legada', () => {
     categories: 1,
     investments: 1,
     recurringBills: 1,
+    creditCards: 0,
     transactions: 1,
     budgets: 1,
     goals: 1,

@@ -50,6 +50,21 @@ function Budgets({ onNavigate }) {
   const [formData, setFormData] = useState({ categoryId: '', limit: '' })
   const [errors, setErrors] = useState({})
   const [isSaving, setIsSaving] = useState(false)
+  const [copyingPrevious, setCopyingPrevious] = useState(false)
+
+  const handleCopyPreviousMonth = async () => {
+    const [year, month] = monthYear.split('-').map(Number)
+    const previousDate = new Date(Date.UTC(year, month - 2, 1))
+    const sourceMonth = `${previousDate.getUTCFullYear()}-${String(previousDate.getUTCMonth() + 1).padStart(2, '0')}`
+    setCopyingPrevious(true)
+    try {
+      const result = await dataService.budgets.copyFromMonth(sourceMonth, monthYear)
+      loadData()
+      notify(result.copied ? `${result.copied} orçamento(s) copiado(s) de ${formatMonthYear(sourceMonth)}.${result.skipped ? ` ${result.skipped} já existiam e foram ignorados.` : ''}` : 'Não havia novos orçamentos para copiar.')
+    } catch (copyError) {
+      notify(copyError?.message || 'Não foi possível copiar os orçamentos.', { tone: 'error' })
+    } finally { setCopyingPrevious(false) }
+  }
 
   const loadData = reload
 
@@ -174,6 +189,9 @@ function Budgets({ onNavigate }) {
               ))}
             </select>
           </div>
+          <Button variant="secondary" onClick={handleCopyPreviousMonth} loading={copyingPrevious}>
+            Copiar mês anterior
+          </Button>
           <Button variant="primary" onClick={() => handleOpenModal()}>
             Novo orçamento
           </Button>
@@ -207,7 +225,7 @@ function Budgets({ onNavigate }) {
         {loading && !data ? (
           <CardsSkeleton count={4} />
         ) : budgetProgress.length === 0 ? (
-          <Card className="empty-state">
+          <Card className="empty-state budget-empty-state">
             <div className="empty-state-icon" aria-hidden="true">
               <Wallet size={28} strokeWidth={1.5} />
             </div>

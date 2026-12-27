@@ -1,6 +1,6 @@
 ﻿
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   buildBackup,
   clearLegacyData,
@@ -132,11 +132,18 @@ function ReconciliationReport({ reconciliation }) {
 
 function Settings() {
   const { confirm, notify } = useFeedback()
-  const { user, logout } = useSession()
+  const { user, logout, session: currentSession } = useSession()
   const [initialPreferences] = useState(() => readPreferences())
   const [monthlyLimit, setMonthlyLimit] = useState(() => Number(initialPreferences.monthlyLimit) || 2000)
   const [density, setDensity] = useState(() => initialPreferences.density === 'compact' ? 'compact' : 'comfortable')
   const [fontSize, setFontSize] = useState(() => ['small', 'medium', 'large'].includes(initialPreferences.fontSize) ? initialPreferences.fontSize : 'medium')
+  const [theme, setTheme] = useState(() => initialPreferences.theme === 'light' ? 'light' : 'dark')
+  const [savedUiSettings, setSavedUiSettings] = useState(() => ({
+    monthlyLimit: Number(initialPreferences.monthlyLimit) || 2000,
+    density: initialPreferences.density === 'compact' ? 'compact' : 'comfortable',
+    fontSize: ['small', 'medium', 'large'].includes(initialPreferences.fontSize) ? initialPreferences.fontSize : 'medium',
+    theme: initialPreferences.theme === 'light' ? 'light' : 'dark'
+  }))
   const [isDataModalOpen, setIsDataModalOpen] = useState(false)
   const [exportData, setExportData] = useState('')
   const [isExporting, setIsExporting] = useState(false)
@@ -160,6 +167,98 @@ function Settings() {
   const [emailAction, setEmailAction] = useState(false)
   const [deleteConfirmation, setDeleteConfirmation] = useState('')
   const [deletingAccount, setDeletingAccount] = useState(false)
+  const [accountSessions, setAccountSessions] = useState([])
+  const [auditEvents, setAuditEvents] = useState([])
+  const [creditCards, setCreditCards] = useState([])
+  const [cardDraft, setCardDraft] = useState({ name: '', brand: '', lastFour: '', creditLimit: '', closingDay: '1', dueDay: '10' })
+  const [accountToolsLoading, setAccountToolsLoading] = useState(true)
+  const [savingCard, setSavingCard] = useState(false)
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(Boolean(user?.twoFactorEnabled))
+  const [totpEnrollment, setTotpEnrollment] = useState(null)
+  const [totpCode, setTotpCode] = useState('')
+  const [totpRecoveryCodes, setTotpRecoveryCodes] = useState([])
+  const [totpBusy, setTotpBusy] = useState(false)
+
+  const startTwoFactor = async () => {
+    setTotpBusy(true)
+    try {
+      setTotpEnrollment(await apiClient.post('/auth/totp/setup', {}))
+      setTotpCode('')
+    } catch (error) { notify(error?.message || 'Não foi possível ativar a proteção por código.', { tone: 'error' }) }
+    finally { setTotpBusy(false) }
+  }
+
+  const confirmTwoFactor = async () => {
+    setTotpBusy(true)
+    try {
+      const result = await apiClient.post('/auth/totp/confirm', { code: totpCode })
+      setTwoFactorEnabled(true)
+      setTotpEnrollment(null)
+      setTotpCode('')
+      setTotpRecoveryCodes(result.recoveryCodes || [])
+      notify('Proteção extra ativada. No próximo acesso, use um novo código do aplicativo autenticador.')
+    } catch (error) { notify(error?.message || 'Código inválido. Confira o aplicativo autenticador.', { tone: 'error' }) }
+    finally { setTotpBusy(false) }
+  }
+
+  const disableTwoFactor = async () => {
+    setTotpBusy(true)
+    try {
+      await apiClient.post('/auth/totp/disable', { code: totpCode })
+      setTwoFactorEnabled(false)
+      setTotpCode('')
+      notify('Verificação em duas etapas desativada.')
+    } catch (error) { notify(error?.message || 'Código inválido.', { tone: 'error' }) }
+    finally { setTotpBusy(false) }
+  }
+
+  const reloadAccountTools = useCallback(async () => {
+    try {
+      const [sessions, cards, events] = await Promise.all([apiClient.get('/auth/sessions'), apiClient.get('/credit-cards'), apiClient.get('/audit-events')])
+      setAccountSessions(Array.isArray(sessions) ? sessions : [])
+      setCreditCards(Array.isArray(cards) ? cards : [])
+      setAuditEvents(Array.isArray(events) ? events : [])
+    } catch (error) {
+      notify(error?.message || 'Não foi possível carregar cartões e sessões.', { tone: 'error' })
+    } finally { setAccountToolsLoading(false) }
+  }, [notify])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void reloadAccountTools() }, 0)
+    return () => window.clearTimeout(timer)
+  }, [reloadAccountTools])
+
+  const saveCreditCard = async event => {
+    event.preventDefault()
+    setSavingCard(true)
+    try {
+      const card = await apiClient.post('/credit-cards', {
+        ...cardDraft,
+        lastFour: cardDraft.lastFour || null,
+        creditLimit: cardDraft.creditLimit === '' ? null : Number(cardDraft.creditLimit),
+        closingDay: Number(cardDraft.closingDay), dueDay: Number(cardDraft.dueDay)
+      })
+      setCreditCards(current => [...current, card])
+      setCardDraft({ name: '', brand: '', lastFour: '', creditLimit: '', closingDay: '1', dueDay: '10' })
+      notify('Cartão cadastrado.')
+    } catch (error) { notify(error?.message || 'Não foi possível cadastrar o cartão.', { tone: 'error' }) }
+    finally { setSavingCard(false) }
+  }
+
+  const removeCreditCard = async id => {
+    try {
+      await apiClient.delete(`/credit-cards/${id}`)
+      setCreditCards(current => current.filter(card => card.id !== id))
+    } catch (error) { notify(error?.message || 'Não foi possível remover o cartão.', { tone: 'error' }) }
+  }
+
+  const revokeAccountSession = async id => {
+    try {
+      await apiClient.delete(`/auth/sessions/${id}`)
+      setAccountSessions(current => current.filter(session => session.id !== id))
+      notify('Sessão encerrada.')
+    } catch (error) { notify(error?.message || 'Não foi possível encerrar a sessão.', { tone: 'error' }) }
+  }
 
   useEffect(() => {
     let active = true
@@ -206,7 +305,7 @@ function Settings() {
   const handleDeleteAccount = async () => {
     const confirmed = await confirm({
       title: 'Excluir sua conta e os dados financeiros?',
-      message: 'Todos os seus dados financeiros e sessões serão removidos. Assinaturas recorrentes serão encerradas no Stripe antes da exclusão. Não há reembolso automático.',
+      message: 'Sua conta e seus dados financeiros serão removidos. Se você tem um plano pago, a cobrança recorrente será encerrada. Cópias de segurança já armazenadas podem continuar disponíveis até o prazo de exclusão definido.',
       warning: 'Esta ação é permanente. Exporte um backup antes de continuar.',
       confirmText: 'Excluir conta permanentemente',
       cancelText: 'Manter conta',
@@ -230,14 +329,33 @@ function Settings() {
     setMonthlyLimit(Number(settings.monthlyLimit) || 2000)
     setDensity(settings.density === 'compact' ? 'compact' : 'comfortable')
     setFontSize(['small', 'medium', 'large'].includes(settings.fontSize) ? settings.fontSize : 'medium')
+    setTheme(settings.theme === 'light' ? 'light' : 'dark')
   }
 
+  useEffect(() => {
+    applyUiPreferences({ density, fontSize, theme })
+  }, [density, fontSize, theme])
+
   const saveSettings = () => {
-    const settings = { monthlyLimit, density, fontSize }
+    const settings = { monthlyLimit, density, fontSize, theme }
     savePreferences(settings)
     applyUiPreferences(settings)
+    setSavedUiSettings(settings)
     notify('Configurações salvas com sucesso.')
   }
+
+  const undoSettings = () => {
+    setMonthlyLimit(savedUiSettings.monthlyLimit)
+    setDensity(savedUiSettings.density)
+    setFontSize(savedUiSettings.fontSize)
+    setTheme(savedUiSettings.theme)
+    applyUiPreferences(savedUiSettings)
+  }
+
+  const currentUiSettings = { monthlyLimit, density, fontSize, theme }
+  const hasUnsavedUiSettings = Object.keys(currentUiSettings).some(
+    key => currentUiSettings[key] !== savedUiSettings[key]
+  )
 
   const handleExportData = async () => {
     setIsExporting(true)
@@ -332,8 +450,8 @@ function Settings() {
 
   const handleResetData = async () => {
     const confirmed = await confirm({
-      title: 'Apagar todos os dados do servidor?',
-      message: 'Isso apagará TODOS os dados financeiros persistidos no servidor: movimentações, orçamentos, metas, investimentos, categorias e contas recorrentes.',
+      title: 'Apagar todos os seus dados?',
+      message: 'Isso apagará todas as suas movimentações, contas, orçamentos, metas e investimentos. Sua conta continuará ativa, mas os dados financeiros não poderão ser recuperados.',
       warning: 'Esta ação é irreversível. Faça um backup antes. A cópia antiga que existir neste navegador será preservada como segurança.',
       confirmText: 'Apagar todos os dados',
       cancelText: 'Cancelar',
@@ -345,7 +463,7 @@ function Settings() {
     setIsResetting(true)
     try {
       await resetServerData()
-      notify('Todos os dados financeiros do servidor foram apagados.', {
+      notify('Todos os seus dados financeiros foram apagados.', {
         tone: 'info',
         duration: 5000
       })
@@ -366,8 +484,8 @@ function Settings() {
     if (migrationPreview?.hasErrors || isMigrating) return
 
     const confirmed = await confirm({
-      title: 'Migrar dados locais para o servidor?',
-      message: 'Os registros encontrados neste navegador serão enviados ao servidor. A importação pode ser repetida sem duplicar dados.',
+      title: 'Adicionar estes dados à sua conta?',
+      message: 'Os dados encontrados neste navegador serão adicionados à sua conta. Se você repetir esta etapa, os mesmos registros não serão duplicados.',
       warning: 'A cópia local NÃO será apagada. Você poderá removê-la depois, após conferir a reconciliação.',
       confirmText: 'Migrar dados',
       variant: 'primary'
@@ -398,7 +516,7 @@ function Settings() {
   const handleClearLegacyData = async () => {
     const confirmed = await confirm({
       title: 'Remover a cópia local?',
-      message: 'Os dados financeiros guardados neste navegador serão removidos. O servidor não é afetado.',
+      message: 'A cópia financeira guardada neste navegador será removida. Os dados já adicionados à sua conta não serão afetados.',
       warning: 'Faça isso apenas depois de conferir que a migração foi reconciliada. Esta ação não pode ser desfeita.',
       confirmText: 'Remover cópia local',
       variant: 'danger'
@@ -409,22 +527,22 @@ function Settings() {
     clearLegacyData()
     setMigrationStatus(null)
     setMigrationPreview(null)
-    notify('Cópia local removida. O servidor segue como fonte dos dados.', { tone: 'info' })
+    notify('A cópia deste navegador foi removida. Os dados da sua conta continuam disponíveis.', { tone: 'info' })
   }
 
   const legacyDataExists = hasLegacyData()
 
   return (
-    <div className="page-container" style={{ maxWidth: '800px' }}>
+    <div className="page-container settings-page">
       <header className="page-header">
         <div className="page-header-content">
           <h1 className="page-header-title">Configurações</h1>
-          <p className="page-header-subtitle">Gerencie suas preferências e dados do Monevo</p>
+          <p className="page-header-subtitle">Gerencie sua conta, plano, preferências e dados do NX Finance</p>
         </div>
       </header>
 
-      <section className="section">
-        <Card>
+      <section className="section" id="settings-account">
+        <Card className="settings-card settings-account-card">
           <div className="card-header"><h3 className="card-title">Conta e plano</h3></div>
           <CardContent>
             {user?.email && <p style={{ marginTop: 0 }}>E-mail: <strong>{user.email}</strong></p>}
@@ -456,17 +574,102 @@ function Settings() {
         </Card>
       </section>
 
+      <section className="section" id="settings-cards">
+        <Card className="settings-card">
+          <div className="card-header"><h3 className="card-title">Cartões de crédito</h3></div>
+          <CardContent>
+            <p className="form-hint" style={{ marginTop: 0 }}>Cadastre fechamento e vencimento para organizar seus cartões. Não informe o número completo nem o CVV.</p>
+            <form onSubmit={saveCreditCard} className="credit-card-form">
+              <Input label="Nome" required value={cardDraft.name} onChange={e => setCardDraft({ ...cardDraft, name: e.target.value })} placeholder="Ex.: Nubank" />
+              <Input label="Bandeira" value={cardDraft.brand} onChange={e => setCardDraft({ ...cardDraft, brand: e.target.value })} placeholder="Visa" />
+              <Input label="Últimos 4 dígitos" inputMode="numeric" maxLength={4} value={cardDraft.lastFour} onChange={e => setCardDraft({ ...cardDraft, lastFour: e.target.value.replace(/\D/g, '').slice(0, 4) })} />
+              <Input label="Limite (R$)" type="number" min="0" step="0.01" value={cardDraft.creditLimit} onChange={e => setCardDraft({ ...cardDraft, creditLimit: e.target.value })} />
+              <Input label="Fecha no dia" type="number" min="1" max="31" required value={cardDraft.closingDay} onChange={e => setCardDraft({ ...cardDraft, closingDay: e.target.value })} />
+              <Input label="Vence no dia" type="number" min="1" max="31" required value={cardDraft.dueDay} onChange={e => setCardDraft({ ...cardDraft, dueDay: e.target.value })} />
+              <Button variant="primary" type="submit" loading={savingCard}>Adicionar cartão</Button>
+            </form>
+            {accountToolsLoading ? <p className="form-hint">Carregando…</p> : creditCards.length === 0 ? <p className="form-hint">Nenhum cartão cadastrado.</p> : (
+              <div className="settings-list">
+                {creditCards.map(card => <div key={card.id} className="settings-list-row">
+                  <span><strong>{card.name}</strong>{card.lastFour ? ` •••• ${card.lastFour}` : ''} — fecha dia {card.closingDay}, vence dia {card.dueDay}{card.creditLimit != null ? ` — limite R$ ${Number(card.creditLimit).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : ''}</span>
+                  <Button variant="ghost" size="sm" onClick={() => removeCreditCard(card.id)}>Remover</Button>
+                </div>)}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </section>
 
-      <section className="section">
-        <Card>
+      <section className="section" id="settings-sessions">
+        <Card className="settings-card">
+          <div className="card-header"><h3 className="card-title">Sessões ativas</h3></div>
+          <CardContent>
+            <p className="form-hint" style={{ marginTop: 0 }}>Veja onde sua conta está conectada e encerre o acesso em dispositivos que você não reconhece. Para sair deste dispositivo, use o botão “Sair”.</p>
+            {accountToolsLoading ? <p className="form-hint">Carregando…</p> : accountSessions.map(session => <div key={session.id} className="settings-list-row">
+              <span className="session-description"><strong>{session.id === currentSession?.id ? 'Este dispositivo' : 'Sessão ativa'}</strong><small>Criada em {new Date(session.createdAt).toLocaleString('pt-BR')} · expira em {new Date(session.expiresAt).toLocaleDateString('pt-BR')}</small></span>
+              {session.id !== currentSession?.id && <Button variant="ghost" size="sm" onClick={() => revokeAccountSession(session.id)}>Encerrar</Button>}
+            </div>)}
+            {!accountToolsLoading && accountSessions.length === 0 && <p className="form-hint">Nenhuma sessão ativa encontrada.</p>}
+          </CardContent>
+        </Card>
+      </section>
+
+      <section className="section" id="settings-security-history">
+        <Card className="settings-card">
+          <div className="card-header"><h3 className="card-title">Histórico de segurança</h3></div>
+          <CardContent>
+            <p className="form-hint" style={{ marginTop: 0 }}>Entradas recentes de login, importação e exportação de dados, redefinição e exclusão da conta.</p>
+            {accountToolsLoading ? <p className="form-hint">Carregando…</p> : auditEvents.length ? auditEvents.map(event => <div key={event.id} className="settings-list-row"><span><strong>{({ 'auth.password_login': 'Login com senha', 'data.export': 'Exportação de dados', 'data.import': 'Importação de dados', 'data.reset': 'Dados redefinidos', 'account.delete_requested': 'Exclusão da conta solicitada' })[event.action] || event.action}</strong><small>{new Date(event.createdAt).toLocaleString('pt-BR')}</small></span></div>) : <p className="form-hint">Nenhum evento registrado ainda.</p>}
+          </CardContent>
+        </Card>
+      </section>
+
+      <section className="section" id="settings-security">
+        <Card className="settings-card">
+          <div className="card-header"><h3 className="card-title">Verificação em duas etapas</h3></div>
+          <CardContent>
+            <p className="form-hint" style={{ marginTop: 0 }}>Adicione uma confirmação pelo celular ao entrar na conta. Além da senha, você informa um código de um aplicativo autenticador, como Google Authenticator ou Microsoft Authenticator.</p>
+            {!twoFactorEnabled && !totpEnrollment && <Button variant="secondary" onClick={startTwoFactor} loading={totpBusy}>Proteger conta com código do celular</Button>}
+            {totpEnrollment && <div style={{ display: 'grid', gap: 12 }}>
+              <p style={{ margin: 0 }}>No aplicativo autenticador, escolha adicionar uma conta e informe esta chave:</p>
+              <code style={{ overflowWrap: 'anywhere', padding: 12, background: 'var(--color-bg-secondary)', borderRadius: 8 }}>{totpEnrollment.secret}</code>
+              <p className="form-hint" style={{ margin: 0 }}>Depois, digite aqui o código de 6 números que aparece no aplicativo.</p>
+              <Input label="Código do aplicativo" inputMode="numeric" autoComplete="one-time-code" value={totpCode} onChange={event => setTotpCode(event.target.value.replace(/\D/g, '').slice(0, 6))} />
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <Button variant="primary" onClick={confirmTwoFactor} loading={totpBusy} disabled={totpCode.length !== 6}>Confirmar e ativar</Button>
+                <Button variant="ghost" onClick={() => { setTotpEnrollment(null); setTotpCode('') }}>Cancelar</Button>
+              </div>
+            </div>}
+            {twoFactorEnabled && <div style={{ display: 'grid', gap: 12 }}>
+              <p style={{ margin: 0, color: 'var(--color-success)' }}>Sua conta pede um código do aplicativo autenticador ao entrar. Para desativar, informe o código atual abaixo.</p>
+              {totpRecoveryCodes.length > 0 && <div style={{ display: 'grid', gap: 8, padding: 12, border: '1px solid var(--color-warning)', borderRadius: 8 }}>
+                <strong>Guarde estes códigos de emergência</strong>
+                <p className="form-hint" style={{ margin: 0 }}>Use um deles se perder acesso ao aplicativo autenticador. Cada código funciona uma única vez e não será mostrado novamente.</p>
+                <code style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(125px, 1fr))', gap: 6 }}>
+                  {totpRecoveryCodes.map(code => <span key={code}>{code}</span>)}
+                </code>
+                <Button variant="secondary" onClick={() => setTotpRecoveryCodes([])}>Guardei os códigos</Button>
+              </div>}
+              <div style={{ display: 'flex', alignItems: 'end', gap: 12, flexWrap: 'wrap' }}>
+                <Input label="Código do aplicativo" inputMode="numeric" autoComplete="one-time-code" value={totpCode} onChange={event => setTotpCode(event.target.value.replace(/\D/g, '').slice(0, 6))} />
+                <Button variant="danger" onClick={disableTwoFactor} loading={totpBusy} disabled={totpCode.length !== 6}>Desativar proteção extra</Button>
+              </div>
+            </div>}
+          </CardContent>
+        </Card>
+      </section>
+
+
+      <section className="section" id="settings-appearance">
+        <Card className="settings-card">
           <div className="card-header">
             <h3 className="card-title">Geral</h3>
           </div>
           <CardContent>
             <p className="form-hint" style={{ marginTop: 0 }}>
-              Esta é uma preferência local deste navegador. Ela pré-preenche o limite ao criar um novo orçamento.
+              Essas opções afetam apenas este navegador. O limite mensal será sugerido ao criar um orçamento.
             </p>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '20px' }}>
+            <div className="settings-appearance-grid">
               <Input
                 label="Limite mensal padrão (R$)"
                 type="number"
@@ -477,12 +680,12 @@ function Settings() {
                 placeholder="Ex: 2000.00"
               />
               <Select
-                label="Densidade da interface"
+                label="Espaçamento da tela"
                 value={density}
                 onChange={(e) => setDensity(e.target.value)}
                 options={[
-                  { value: 'comfortable', label: 'Confortável' },
-                  { value: 'compact', label: 'Compacta' }
+                  { value: 'comfortable', label: 'Mais espaçado' },
+                  { value: 'compact', label: 'Mais conteúdo na tela' }
                 ]}
               />
               <Select
@@ -495,22 +698,31 @@ function Settings() {
                   { value: 'large', label: 'Grande' }
                 ]}
               />
+              <Select
+                label="Tema"
+                value={theme}
+                onChange={(e) => setTheme(e.target.value)}
+                options={[
+                  { value: 'dark', label: 'Escuro' },
+                  { value: 'light', label: 'Claro' }
+                ]}
+              />
             </div>
           </CardContent>
         </Card>
       </section>
 
-      <section className="section">
-        <Card>
+      <section className="section" id="settings-backup">
+        <Card className="settings-card">
           <div className="card-header">
-            <h3 className="card-title">Dados do servidor</h3>
+            <h3 className="card-title">Backup dos seus dados</h3>
           </div>
           <CardContent>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
                 <div style={{ flex: 1, minWidth: '250px' }}>
                   <p style={{ color: 'var(--color-text-secondary)', marginBottom: '8px' }}>
-                    Faça backup de todos os seus dados do servidor em um arquivo JSON (as preferências locais também são incluídas).
+                    Baixe uma cópia das suas movimentações, metas, investimentos e demais informações para guardar ou transferir.
                   </p>
                 </div>
                 <Button variant="secondary" onClick={handleExportData} loading={isExporting}>
@@ -521,7 +733,7 @@ function Settings() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap', paddingTop: '16px', borderTop: '1px solid var(--color-border-primary)' }}>
                 <div style={{ flex: 1, minWidth: '250px' }}>
                   <p style={{ color: 'var(--color-text-secondary)', marginBottom: '8px' }}>
-                    Importe um backup anterior. Você escolhe entre mesclar (recomendado) ou substituir todos os dados do servidor.
+                  Recupere dados de um arquivo de backup. Você pode acrescentá-los aos dados atuais ou substituir tudo.
                   </p>
                 </div>
                 <div>
@@ -546,17 +758,16 @@ function Settings() {
         </Card>
       </section>
 
-      <section className="section">
-        <Card>
+      <section className="section" id="settings-migration">
+        <Card className="settings-card">
           <div className="card-header">
-            <h3 className="card-title">Migração dos dados do navegador</h3>
+            <h3 className="card-title">Importar dados deste navegador</h3>
           </div>
           <CardContent>
             {legacyDataExists ? (
               <>
                 <p style={{ color: 'var(--color-text-secondary)', marginBottom: '12px' }}>
-                  Existem dados financeiros guardados no <code>localStorage</code> deste navegador.
-                  Eles serão importados para o servidor PostgreSQL sem apagar a cópia local.
+                  Encontramos dados financeiros salvos neste navegador. Você pode trazê-los para sua conta sem apagar esta cópia.
                 </p>
                 {migrationStatus?.migratedAt && (
                   <p className="form-hint">
@@ -565,7 +776,7 @@ function Settings() {
                 )}
                 <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
                   <Button variant="primary" onClick={handleOpenMigration}>
-                    Revisar e migrar
+                    Revisar dados encontrados
                   </Button>
                   <Button variant="ghost" onClick={handleClearLegacyData}>
                     Remover cópia local
@@ -574,15 +785,15 @@ function Settings() {
               </>
             ) : (
               <p style={{ color: 'var(--color-text-secondary)', margin: 0 }}>
-                Nenhum dado financeiro local encontrado. O servidor é a fonte dos dados desta aplicação.
+                Não encontramos dados financeiros antigos neste navegador.
               </p>
             )}
           </CardContent>
         </Card>
       </section>
 
-      <section className="section">
-        <Card style={{ borderColor: 'var(--color-danger)' }}>
+      <section className="section" id="settings-danger">
+        <Card className="settings-card" style={{ borderColor: 'var(--color-danger)' }}>
           <div className="card-header">
             <h3 className="card-title" style={{ color: 'var(--color-danger)' }}>Zona de perigo</h3>
           </div>
@@ -593,7 +804,7 @@ function Settings() {
                   Apagar todos os dados
                 </p>
                 <p style={{ color: 'var(--color-text-secondary)', fontSize: '14px' }}>
-                  Remove permanentemente do servidor todas as movimentações, orçamentos, metas, investimentos, categorias e contas recorrentes.
+                  Apaga suas movimentações, orçamentos, metas, investimentos, categorias e contas. Sua conta permanece ativa. Esta ação não pode ser desfeita.
                 </p>
               </div>
               <Button variant="danger" onClick={handleResetData} loading={isResetting}>
@@ -604,19 +815,23 @@ function Settings() {
         </Card>
       </section>
 
-      <div className="card-footer" style={{ marginTop: '32px', justifyContent: 'center' }}>
-        <Button variant="primary" onClick={saveSettings} style={{ minWidth: '200px' }}>
-          Salvar configurações
-        </Button>
-      </div>
+      {hasUnsavedUiSettings && (
+        <aside className="settings-pending-toast" role="status" aria-live="polite">
+          <span>Você tem alterações nas preferências.</span>
+          <div className="settings-pending-actions">
+            <Button variant="ghost" size="sm" onClick={undoSettings}>Desfazer</Button>
+            <Button variant="primary" size="sm" onClick={saveSettings}>Salvar</Button>
+          </div>
+        </aside>
+      )}
 
-      <section className="section">
-        <Card>
+      <section className="section" id="settings-delete-account">
+        <Card className="settings-card settings-danger-card">
           <div className="card-header"><h3 className="card-title">Excluir conta</h3></div>
           <CardContent>
-            <p className="form-hint" style={{ marginTop: 0 }}>A exclusão remove sua conta, sessões e dados financeiros. Assinaturas recorrentes serão encerradas antes da remoção.</p>
+            <p className="form-hint" style={{ marginTop: 0 }}>Isso remove sua conta e seus dados financeiros. Se você tem um plano pago, a cobrança recorrente será encerrada. Cópias de segurança já armazenadas podem continuar disponíveis até o prazo de exclusão definido.</p>
             <div style={{ display: 'flex', alignItems: 'end', gap: '12px', flexWrap: 'wrap' }}>
-              <Input label="Digite EXCLUIR CONTA para habilitar" value={deleteConfirmation} onChange={event => setDeleteConfirmation(event.target.value)} />
+              <Input label="Digite EXCLUIR CONTA para confirmar" value={deleteConfirmation} onChange={event => setDeleteConfirmation(event.target.value)} />
               <Button variant="danger" onClick={handleDeleteAccount} loading={deletingAccount} disabled={deleteConfirmation !== 'EXCLUIR CONTA'}>Excluir conta</Button>
             </div>
           </CardContent>
@@ -631,7 +846,7 @@ function Settings() {
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <p style={{ color: 'var(--color-text-secondary)' }}>
-            Copie o JSON abaixo ou clique em "Baixar arquivo" para salvar um backup.
+            Esta é uma cópia legível dos seus dados. Você também pode baixar o arquivo para guardar.
           </p>
           <textarea
             value={exportData}
@@ -654,7 +869,7 @@ function Settings() {
               Fechar
             </Button>
             <Button variant="primary" onClick={handleDownloadExport}>
-              Baixar arquivo JSON
+              Baixar cópia dos dados
             </Button>
           </div>
         </div>
@@ -682,8 +897,8 @@ function Settings() {
                   value={importMode}
                   onChange={(e) => setImportMode(e.target.value)}
                   options={[
-                    { value: 'merge', label: 'Mesclar (recomendado, idempotente)' },
-                    { value: 'replace', label: 'Substituir todos os dados do servidor' }
+                    { value: 'merge', label: 'Adicionar ao que já existe (recomendado)' },
+                    { value: 'replace', label: 'Substituir todos os dados atuais' }
                   ]}
                 />
 
@@ -760,7 +975,7 @@ function Settings() {
                 {migrationReport.reconciliationError && (
                   <p className="form-error" role="alert">
                     Importação concluída, mas a reconciliação falhou: {migrationReport.reconciliationError}.
-                    Executar a migração novamente é seguro (idempotente).
+                    Você pode repetir a importação com segurança; os mesmos dados não serão adicionados duas vezes.
                   </p>
                 )}
                 <p className="form-hint">

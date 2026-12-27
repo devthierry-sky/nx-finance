@@ -1,3 +1,4 @@
+import { ArrowLeft } from 'lucide-react'
 import { NxBrandLogo } from '../../components/common/NxBrandLogo'
 import { Button } from '../../components/common/Button'
 import './legal.css'
@@ -6,7 +7,7 @@ import '../../App.css'
 const CONTENT = {
   termos: {
     title: 'Termos de Uso',
-    lastUpdated: 'Última atualização: 24/12/2026',
+    lastUpdated: 'Última atualização: 27/12/2026',
     sections: [
       {
         title: '1. Aceitação dos termos',
@@ -29,7 +30,7 @@ const CONTENT = {
       {
         title: '4. Assinaturas e pagamentos',
         paragraphs: [
-          'Planos pagos são processados por provedores de pagamento terceiros (ex.: Asaas, Mercado Pago). O NX FINANCE não armazena dados de cartão de crédito. O cancelamento pode ser solicitado a qualquer momento.'
+          'Planos pagos são processados pela Stripe, provedora de pagamento terceira. O NX FINANCE não armazena dados de cartão de crédito. O cancelamento pode ser solicitado a qualquer momento.'
         ]
       },
       {
@@ -54,18 +55,18 @@ const CONTENT = {
   },
   privacidade: {
     title: 'Política de Privacidade',
-    lastUpdated: 'Última atualização: 24/12/2026',
+    lastUpdated: 'Última atualização: 27/12/2026',
     sections: [
       {
         title: '1. Dados que coletamos',
         paragraphs: [
-          'Coletamos os dados que você fornece ao se cadastrar (nome, e-mail) e os dados financeiros que você insere no aplicativo (movimentações, orçamentos, metas, investimentos, contas recorrentes).'
+          'Coletamos o e-mail e a senha (armazenada apenas como hash) que você fornece ao se cadastrar — ou os dados básicos do provedor de login quando aplicável — e os dados financeiros que você insere no aplicativo (movimentações, orçamentos, metas, investimentos, contas recorrentes).'
         ]
       },
       {
         title: '2. Como usamos seus dados',
         paragraphs: [
-          'Usamos seus dados para operar o aplicativo, exibir suas informações financeiras, enviar notificações sobre o serviço e comunicar atualizações importantes. Não usamos seus dados financeiros para publicidade.'
+          'Usamos seus dados para operar o aplicativo, exibir suas informações financeiras e comunicar atualizações importantes do serviço. Não usamos seus dados financeiros para publicidade.'
         ]
       },
       {
@@ -96,7 +97,7 @@ const CONTENT = {
   },
   lgpd: {
     title: 'Direitos do Titular (LGPD)',
-    lastUpdated: 'Última atualização: 24/12/2026',
+    lastUpdated: 'Última atualização: 27/12/2026',
     sections: [
       {
         title: 'Seus direitos',
@@ -145,9 +146,10 @@ export function LegalPage({ type }) {
         <div className="legal-container">
           <div className="legal-header-inner">
             <Button variant="secondary" onClick={() => window.history.back()} className="legal-back">
-              ← Voltar
+              <ArrowLeft size={16} strokeWidth={2} aria-hidden="true" />
+              Voltar
             </Button>
-            <NxBrandLogo size={28} showBadge={true} badgeText="360°" />
+            <NxBrandLogo size={28} />
             <span className="legal-doc-type">{content.title}</span>
           </div>
         </div>
@@ -159,9 +161,19 @@ export function LegalPage({ type }) {
             <h1 className="legal-title">{content.title}</h1>
             <p className="legal-updated">{content.lastUpdated}</p>
 
-            {content.sections.map((section, si) => (
+            {content.sections.map((section, si) => {
+              const numbered = section.title.match(/^(\d+\.)\s+(.*)$/)
+              return (
               <section key={si} className="legal-section">
-                <h2 className="legal-section-title">{section.title}</h2>
+                <h2 className="legal-section-title">
+                  {numbered ? (
+                    <>
+                      <span className="legal-section-number">{numbered[1]}</span> {numbered[2]}
+                    </>
+                  ) : (
+                    section.title
+                  )}
+                </h2>
                 {section.paragraphs?.map((p, pi) => (
                   <p key={pi} className="legal-text">{p}</p>
                 ))}
@@ -169,7 +181,8 @@ export function LegalPage({ type }) {
                   <li key={li} className="legal-list-item">{item}</li>
                 ))}
               </section>
-            ))}
+              )
+            })}
 
             <div className="legal-footer-note">
               Este documento é informativo e não substitui aconselhamento jurídico. Consulte um advogado para questões específicas.
@@ -181,7 +194,10 @@ export function LegalPage({ type }) {
       <footer className="legal-footer">
         <div className="legal-container">
           <p className="legal-footer-text">
-            © 2026 NX FINANCE · Razão social / CNPJ: a definir antes do lançamento
+            © 2026 NX FINANCE · Criado por:{' '}
+            <a className="legal-credit-link" href="https://nxsystems.store/" target="_blank" rel="noopener noreferrer">
+              Nexus Systems
+            </a>
           </p>
         </div>
       </footer>

@@ -96,6 +96,8 @@ test('production OIDC requires API origin and a strong state secret; secure cook
   const base = { NODE_ENV: 'production', AUTH_MODE: 'required', OIDC_ISSUER: issuer, OIDC_CLIENT_ID: clientId }
   assert.throws(() => assertAuthConfig(base), /API_ORIGIN/)
   assert.throws(() => assertAuthConfig({ ...base, API_ORIGIN: 'https://api.example' }), /OIDC_STATE_SECRET/)
-  assert.equal(assertAuthConfig({ ...base, API_ORIGIN: 'https://api.example', OIDC_STATE_SECRET: 's'.repeat(32) }), 'required')
+  assert.throws(() => assertAuthConfig({ ...base, API_ORIGIN: 'https://api.example', OIDC_STATE_SECRET: 's'.repeat(32), APP_ORIGIN: 'http://app.example' }), /APP_ORIGIN/)
+  assert.throws(() => assertAuthConfig({ ...base, API_ORIGIN: 'https://api.example/path', OIDC_STATE_SECRET: 's'.repeat(32), APP_ORIGIN: 'https://app.example' }), /API_ORIGIN/)
+  assert.equal(assertAuthConfig({ ...base, APP_ORIGIN: 'https://app.example', API_ORIGIN: 'https://api.example', OIDC_STATE_SECRET: 's'.repeat(32) }), 'required')
   assert.match(sessionCookie('token', new Date(Date.now() + 1000), { NODE_ENV: 'production' }), /; Secure;/)
 })

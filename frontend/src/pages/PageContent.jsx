@@ -35,7 +35,7 @@ function PageContent({ activePage, onNavigate }) {
       page = <RecurringBills />
       break
     case 'future-bills':
-      page = <FutureBillsPage />
+      page = <FutureBillsPage onNavigate={onNavigate} />
       break
     case 'settings':
       page = <Settings />
@@ -46,7 +46,7 @@ function PageContent({ activePage, onNavigate }) {
   }
 
   return (
-    <Suspense fallback={<LoadingState label="Carregando página…" />}>
+    <Suspense fallback={<LoadingState label="Carregando página…" centered />}>
       {page}
     </Suspense>
   )

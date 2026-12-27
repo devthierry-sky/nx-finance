@@ -26,6 +26,23 @@ export async function getBudgetsByMonth(monthYear, actor, db = prisma) {
   return budgets.map(serializeBudget)
 }
 
+export async function copyBudgets({ sourceMonth, targetMonth }, actor, db = prisma) {
+  assertActor(actor)
+  if (sourceMonth === targetMonth) {
+    const error = new Error('Escolha meses diferentes para copiar os orçamentos.')
+    error.code = 'INVALID_BUDGET_COPY'
+    throw error
+  }
+  const source = await db.budget.findMany({ where: ownerWhere(actor, { monthYear: sourceMonth, categoryId: { not: null } }) })
+  const existing = await db.budget.findMany({ where: ownerWhere(actor, { monthYear: targetMonth }), select: { categoryId: true } })
+  const existingCategories = new Set(existing.map(item => item.categoryId).filter(Boolean))
+  const rows = source.filter(item => !existingCategories.has(item.categoryId)).map(item => ({
+    userId: actor.userId, monthYear: targetMonth, categoryId: item.categoryId, limit: item.limit
+  }))
+  const result = rows.length ? await db.budget.createMany({ data: rows, skipDuplicates: true }) : { count: 0 }
+  return { copied: result.count, skipped: source.length - result.count }
+}
+
 async function validateExpenseCategory(categoryId, actor, db) {
   if (!categoryId) return
   const category = await db.category.findFirst({

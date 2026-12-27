@@ -613,23 +613,28 @@ test('visão simplificada: líquido investido, patrimônio, resultado nominal e 
   }
 })
 
-test('atualização automática: inicia só com token, sem duplicar rotina', () => {
+test('atualização automática: fica desligada por padrão e só inicia com opt-in', () => {
   const token = process.env.BRAPI_TOKEN
+  const autoRefresh = process.env.MARKET_AUTO_REFRESH_ENABLED
   stopAutomaticQuoteRefresh()
 
   try {
-    delete process.env.BRAPI_TOKEN
-    assert.equal(startAutomaticQuoteRefresh({ intervalMs: 60000 }).started, false)
-
     process.env.BRAPI_TOKEN = 'test-token'
-    const started = startAutomaticQuoteRefresh({ intervalMs: 60000 })
+    delete process.env.MARKET_AUTO_REFRESH_ENABLED
+    const disabled = startAutomaticQuoteRefresh({ intervalMs: 60000 })
+    assert.equal(disabled.started, false)
+    assert.match(disabled.reason, /desativada/)
+
+    const started = startAutomaticQuoteRefresh({ enabled: true, intervalMs: 60000 })
     assert.equal(started.started, true)
     assert.equal(getQuoteRefreshStatus().automaticIntervalMs, 60000)
-    assert.equal(startAutomaticQuoteRefresh({ intervalMs: 60000 }).started, false)
+    assert.equal(startAutomaticQuoteRefresh({ enabled: true, intervalMs: 60000 }).started, false)
   } finally {
     stopAutomaticQuoteRefresh()
     if (token === undefined) delete process.env.BRAPI_TOKEN
     else process.env.BRAPI_TOKEN = token
+    if (autoRefresh === undefined) delete process.env.MARKET_AUTO_REFRESH_ENABLED
+    else process.env.MARKET_AUTO_REFRESH_ENABLED = autoRefresh
   }
 })
 

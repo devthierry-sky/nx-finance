@@ -246,25 +246,10 @@ function Investments() {
     operations.find(operation => operation.investmentId === investmentId)?.investment?.name ||
     'Ativo'
 
-  useEffect(() => {
-    const hasTickers = positions.some(p => Boolean(p.ticker))
-    if (!hasTickers || isRefreshingQuotes) return
-    const QUOTE_COOLDOWN_MS = 15 * 60 * 1000
-    let lastSync = 0
-    try { lastSync = Number(sessionStorage.getItem('investments:lastQuoteSync') || 0) } catch { /* ignore */ }
-    if (Date.now() - lastSync < QUOTE_COOLDOWN_MS) return
-
-    try { sessionStorage.setItem('investments:lastQuoteSync', String(Date.now())) } catch { /* ignore */ }
-    dataService.marketData.refreshQuotes()
-      .then(() => reload())
-      .catch(() => { /* silent background refresh */ })
-  }, [positions, isRefreshingQuotes, reload])
-
   const refreshQuotes = useCallback(async () => {
     if (isRefreshingQuotes) return
     setIsRefreshingQuotes(true)
     try {
-      try { sessionStorage.setItem('investments:lastQuoteSync', String(Date.now())) } catch { /* ignore */ }
       const result = await dataService.marketData.refreshQuotes()
       const failed = result.failed?.length ?? 0
       notify(
@@ -616,7 +601,7 @@ function Investments() {
                   <div className="section-header">
                     <h2 id="distribution-title" className="section-title">Distribuição por classe</h2>
                   </div>
-                  <Card className="investment-chart-card">
+                  <Card className="investment-chart-card investment-distribution-card">
                     <CardContent>
                       {distributionData.length > 0 ? (
                         <DonutChart
@@ -648,7 +633,7 @@ function Investments() {
                       ))}
                     </div>
                   </div>
-                  <Card className="investment-chart-card">
+                  <Card className="investment-chart-card investment-evolution-card">
                     <CardContent>
                       {evolutionData.length > 0 ? (
                         <MonthlyContributionsChart
@@ -1013,7 +998,7 @@ function AssetModal({ state, form, errors, formError, saving, onChange, onSubmit
             <div className="form-grid-2">
               <Input
                 name="asset-cdi-percent"
-                label="% do CDI"
+                label="Rendimento em relação ao CDI"
                 type="number"
                 min="0"
                 max="200"
@@ -1021,7 +1006,7 @@ function AssetModal({ state, form, errors, formError, saving, onChange, onSubmit
                 value={form.cdiPercent}
                 onChange={event => onChange({ ...form, cdiPercent: event.target.value })}
                 error={errors.cdiPercent}
-                placeholder="Ex: 100"
+                placeholder="Ex.: 100% (igual ao CDI)"
               />
               <Input
                 name="asset-rate"

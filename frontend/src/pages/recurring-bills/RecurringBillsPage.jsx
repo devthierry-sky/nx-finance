@@ -17,6 +17,7 @@ import {
   ErrorState
 } from '../../components/common'
 import { useAsyncData } from '../../hooks/useAsyncData'
+import { shiftMonth } from '../../services/dashboardSummary'
 import '../../App.css'
 
 const FREQUENCIES = [
@@ -70,20 +71,23 @@ function createEmptyForm() {
     dueDay: '',
     frequency: 'monthly',
     startDate: getTodayString(),
-    endDate: ''
+    endDate: '',
+    autoCreate: false
   }
 }
 
 function RecurringBillsPage() {
   const { confirm, notify } = useFeedback()
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
+    const monthStart = getMonthStartString()
+    const startMonth = monthStart.slice(0, 7)
+    const endMonth = shiftMonth(startMonth, 13)
     const [bills, transactions, categories] = await Promise.all([
       dataService.recurringBills.getAll({ signal }),
-      dataService.transactions.getAll({ signal }),
+      dataService.transactions.getRange(startMonth, endMonth, { signal }),
       dataService.categories.getByType('expense', { signal })
     ])
 
-    const monthStart = getMonthStartString()
     const nextByBill = {}
     bills.forEach(bill => {
       // Start at the first day of the current month so an overdue occurrence is
@@ -139,7 +143,8 @@ function RecurringBillsPage() {
         dueDay: String(bill.dueDay || anchor.getDate()),
         frequency: bill.frequency || 'monthly',
         startDate,
-        endDate: bill.endDate || ''
+        endDate: bill.endDate || '',
+        autoCreate: bill.autoCreate === true
       })
     } else {
       setEditingBill(null)
@@ -193,7 +198,8 @@ function RecurringBillsPage() {
       dueDay,
       startDate: formData.startDate,
       endDate: formData.endDate || null,
-      frequency: formData.frequency
+      frequency: formData.frequency,
+      autoCreate: formData.autoCreate
     }
 
     setIsSavingBill(true)
@@ -364,7 +370,7 @@ function RecurringBillsPage() {
       {loading && !data ? (
         <CardsSkeleton count={4} />
       ) : bills.length === 0 ? (
-        <Card className="empty-state">
+        <Card className="empty-state recurring-empty-state">
           <div className="empty-state-icon" aria-hidden="true">
             <CalendarClock size={28} strokeWidth={1.5} />
           </div>
@@ -378,6 +384,17 @@ function RecurringBillsPage() {
         </Card>
       ) : (
         <>
+          {(overdueUpcoming.length > 0 || pendingUpcoming.length > 0) && (
+            <div className={`recurring-overview ${overdueUpcoming.length ? 'has-overdue' : ''}`} role="status">
+              <CalendarClock size={18} aria-hidden="true" />
+              <span>
+                {overdueUpcoming.length > 0
+                  ? `${overdueUpcoming.length} conta${overdueUpcoming.length === 1 ? '' : 's'} em atraso`
+                  : `${pendingUpcoming.length} vencimento${pendingUpcoming.length === 1 ? '' : 's'} nos próximos 60 dias`}
+              </span>
+              <a href="#upcoming-bills-title">Ver vencimentos</a>
+            </div>
+          )}
           <div className="recurring-bills-grid">
             {bills.map((bill) => {
               const category = bill.categoryId ? getCategory(bill.categoryId) : null
@@ -646,6 +663,14 @@ function RecurringBillsPage() {
             options={categories.map(c => ({ value: c.id, label: c.name }))}
             placeholder="Selecione uma categoria"
           />
+
+          <label className="recurring-auto-create-option">
+            <input type="checkbox" checked={formData.autoCreate} onChange={event => setFormData({ ...formData, autoCreate: event.target.checked })} />
+            <span className="recurring-auto-create-option__copy">
+              <strong>Criar conta pendente automaticamente no vencimento</strong>
+              <small>Na data de vencimento, ela aparece como pendente. A despesa só entra no extrato e afeta o saldo quando você marcar como paga.</small>
+            </span>
+          </label>
 
           <div className="card-footer">
             <Button variant="secondary" type="button" onClick={handleCloseModal}>

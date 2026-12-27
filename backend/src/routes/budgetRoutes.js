@@ -5,6 +5,7 @@ const router = Router()
 
 router.get('/', budgetController.getAll)
 router.get('/month/:monthYear', budgetController.getByMonth)
+router.post('/copy-month', budgetController.copyFromMonth)
 router.get('/:id', budgetController.getById)
 router.post('/', budgetController.create)
 router.put('/:id', budgetController.update)

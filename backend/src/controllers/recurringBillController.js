@@ -34,7 +34,8 @@ const recurringBillSchema = z.object({
   ]),
   startDate: dateSchema,
   endDate: dateSchema.nullable().optional(),
-  legacyStatusMigrated: z.boolean().optional()
+  legacyStatusMigrated: z.boolean().optional(),
+  autoCreate: z.boolean().default(false)
 }).refine(data => {
   return !data.endDate || data.endDate >= data.startDate
 }, {

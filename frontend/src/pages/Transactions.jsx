@@ -1,8 +1,8 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FileSpreadsheet, FileText, Search, X, Filter, SlidersHorizontal, Upload, Copy, Trash2 } from 'lucide-react'
+import { FileSpreadsheet, FileText, Search, X, Filter, SlidersHorizontal, Upload, Trash2 } from 'lucide-react'
 import { dataService } from '../services/dataService'
-import { applyTransactionFilters, createDefaultFilters, getAvailableCategories, calculateTransactionSummary, getAvailablePeriods, hasActiveFilters, resetFilters, TRANSACTION_TYPES, SORT_OPTIONS } from '../services/transactionFilters'
-import { formatCurrency, formatDate, formatMonthYear, getCurrentMonthYear } from '../utils/formatters'
+import { applyTransactionFilters, createDefaultFilters, getAvailableCategories, calculateTransactionSummary, hasActiveFilters, resetFilters, TRANSACTION_TYPES, SORT_OPTIONS } from '../services/transactionFilters'
+import { formatCurrency, formatDate } from '../utils/formatters'
 import {
   Button,
   Card,
@@ -10,7 +10,8 @@ import {
   Badge,
   useFeedback,
   TableSkeleton,
-  ErrorState
+  ErrorState,
+  CopyStateIcon
 } from '../components/common'
 import { TransactionFormModal } from '../components/transactions/TransactionFormModal'
 import { ExcelExportModal } from '../components/transactions/ExcelExportModal'
@@ -18,25 +19,31 @@ import { useValueVisibility, maskValue } from '../context/valueVisibility'
 import { useAsyncData } from '../hooks/useAsyncData'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { useMonth } from '../context/monthState'
+import { parseCsvStatement, parseOfxStatement } from '../services/statementImport'
 import '../App.css'
 
-const EMPTY_DATA = { transactions: [], categories: [] }
+const EMPTY_DATA = { transactions: [], categories: [], total: 0, totalPages: 0, page: 1 }
 
 function Transactions({ onNavigate }) {
   const { confirm, notify } = useFeedback()
   const { hideValues } = useValueVisibility()
+  const [filters, setFilters] = usePersistentState('transactions:filters', createDefaultFilters)
+  const { month, setMonth } = useMonth()
+  const [page, setPage] = useState(1)
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
-    const [transactions, categories] = await Promise.all([
-      dataService.transactions.getAll({ signal }),
+    const [result, categories] = await Promise.all([
+      dataService.transactions.getPage({
+        page, pageSize: 50, month,
+        type: filters.type === 'all' ? undefined : filters.type,
+        categoryId: filters.category === 'all' ? undefined : filters.category,
+        search: filters.search?.trim() || undefined
+      }, { signal }),
       dataService.categories.getAll({ signal })
     ])
-    return { transactions, categories }
-  }, [])
+    return { transactions: result.items, total: result.total, totalPages: result.totalPages, summary: result.summary, categories }
+  }, [page, month, filters.type, filters.category, filters.search])
   const transactions = data?.transactions ?? EMPTY_DATA.transactions
   const categories = data?.categories ?? EMPTY_DATA.categories
-  const [filters, setFilters] = usePersistentState('transactions:filters', createDefaultFilters)
-  const [favoriteFilter, setFavoriteFilter] = usePersistentState('transactions:favorite-filter', null)
-  const { month, setMonth } = useMonth()
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isExportModalOpen, setIsExportModalOpen] = useState(false)
   const [editingTransaction, setEditingTransaction] = useState(null)
@@ -74,18 +81,15 @@ function Transactions({ onNavigate }) {
   }, [categories, filters.type])
 
   const summary = useMemo(() => {
+    if (data?.summary) return {
+      income: Number(data.summary.income || 0),
+      expense: Number(data.summary.expense || 0),
+      investment: Number(data.summary.investment || 0),
+      balance: Number(data.summary.income || 0) - Number(data.summary.expense || 0) - Number(data.summary.investment || 0)
+    }
     const monthTransactions = transactions.filter(t => t.date.startsWith(month))
     return calculateTransactionSummary(monthTransactions)
-  }, [transactions, month])
-
-  const availablePeriods = useMemo(() => {
-    const periods = new Set(getAvailablePeriods(transactions))
-    // O mês corrente e o mês selecionado precisam existir no seletor mesmo
-    // sem movimentações.
-    periods.add(getCurrentMonthYear())
-    if (month) periods.add(month)
-    return [...periods].sort((a, b) => b.localeCompare(a))
-  }, [transactions, month])
+  }, [data, transactions, month])
 
   const activeFiltersCount = useMemo(() => {
     return hasActiveFilters(effectiveFilters)
@@ -94,10 +98,20 @@ function Transactions({ onNavigate }) {
   const updateFilter = useCallback((key, value) => {
     if (key === 'monthYear') {
       setMonth(value)
+      setPage(1)
       return
     }
     setFilters(prev => ({ ...prev, [key]: value }))
+    setPage(1)
   }, [setMonth, setFilters])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setPage(1)
+      setSelectedIds(new Set())
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [month])
 
   const handleClearSearch = useCallback(() => {
     setFilters(prev => ({ ...prev, search: '' }))
@@ -189,39 +203,35 @@ function Transactions({ onNavigate }) {
     setIsImportingCsv(true)
     try {
       const text = await file.text()
-      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
-      const dataLines = lines.length > 1 && /data|date|descri/i.test(lines[0]) ? lines.slice(1) : lines
+      const rows = /\.ofx$/i.test(file.name) || /OFXHEADER|<OFX>/i.test(text)
+        ? parseOfxStatement(text)
+        : parseCsvStatement(text)
+      const extension = /\.ofx$/i.test(file.name) || /OFXHEADER|<OFX>/i.test(text) ? 'OFX' : 'CSV'
+      const seen = new Set(transactions.map(transaction => `${transaction.date}|${Number(transaction.amount).toFixed(2)}|${transaction.description.trim().toLowerCase()}`))
       let imported = 0
+      let duplicates = 0
 
-      for (const line of dataLines) {
-        const sep = line.includes(';') ? ';' : ','
-        const parts = line.split(sep).map(p => p.replace(/^"|"$/g, '').trim())
-        if (parts.length < 3) continue
-        const [rawDate, rawDesc, rawAmount] = parts
-        const brDate = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(rawDate)
-        const isoDate = brDate ? `${brDate[3]}-${brDate[2]}-${brDate[1]}` : rawDate
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) continue
-
-        const numericAmount = Number(rawAmount.replace(/\./g, '').replace(',', '.'))
-        if (!Number.isFinite(numericAmount) || numericAmount === 0) continue
-
-        const type = numericAmount < 0 ? 'expense' : 'income'
+      for (const row of rows) {
+        const type = row.amount < 0 ? 'expense' : 'income'
+        const fingerprint = `${row.date}|${Math.abs(row.amount).toFixed(2)}|${row.description.trim().toLowerCase()}`
+        if (seen.has(fingerprint)) { duplicates += 1; continue }
         const defaultCat = categories.find(c => c.type === type)
         if (!defaultCat) continue
 
         await dataService.transactions.create({
-          description: (rawDesc || 'Importado CSV').slice(0, 100),
-          amount: Math.abs(numericAmount),
+          description: row.description.slice(0, 100),
+          amount: Math.abs(row.amount),
           type,
           categoryId: defaultCat.id,
-          date: isoDate,
-          notes: 'Importado via CSV'
+          date: row.date,
+          notes: `Importado via ${extension}${row.reference ? ` · FITID ${row.reference}` : ''}`
         })
+        seen.add(fingerprint)
         imported += 1
       }
 
       notify(
-        imported > 0 ? `${imported} movimentação(ões) importada(s) do CSV.` : 'Nenhuma linha válida encontrada no CSV.',
+        imported > 0 ? `${imported} movimentação(ões) importada(s) de ${extension}${duplicates ? `; ${duplicates} duplicada(s) ignorada(s)` : ''}.` : duplicates ? `${duplicates} movimentação(ões) duplicadas foram ignoradas.` : `Nenhuma linha válida encontrada no ${extension}.`,
         { tone: imported > 0 ? 'success' : 'warning' }
       )
       if (imported > 0) reload()
@@ -273,7 +283,7 @@ function Transactions({ onNavigate }) {
   }
 
   return (
-    <div className="page-container">
+    <div className="page-container transactions-page">
       <header className="page-header">
         <div className="page-header-content">
           <h1 className="page-header-title">Movimentações</h1>
@@ -282,24 +292,20 @@ function Transactions({ onNavigate }) {
         <div className="page-header-actions">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <label htmlFor="transaction-month" className="filter-label">Período</label>
-            <select
+            <input
               id="transaction-month"
+              type="month"
               value={month}
               onChange={(e) => updateFilter('monthYear', e.target.value)}
               className="form-select"
               style={{ width: 'auto', minWidth: '180px' }}
-            >
-              {availablePeriods.map(period => (
-                <option key={period} value={period}>
-                  {formatMonthYear(period)}
-                </option>
-              ))}
-            </select>
+              aria-label="Selecionar mês das movimentações"
+            />
           </div>
           <input
             ref={csvInputRef}
             type="file"
-            accept=".csv,text/csv"
+            accept=".csv,.ofx,text/csv,application/x-ofx,application/ofx"
             style={{ display: 'none' }}
             onChange={handleCsvFileChange}
           />
@@ -308,10 +314,10 @@ function Transactions({ onNavigate }) {
             size="sm"
             onClick={() => csvInputRef.current?.click()}
             disabled={isImportingCsv}
-            title="Importar extrato CSV (data;descrição;valor)"
+            title="Importar planilha de movimentações (data, descrição e valor)"
           >
             <Upload size={15} aria-hidden="true" />
-            {isImportingCsv ? 'Importando...' : 'Importar CSV'}
+            {isImportingCsv ? 'Importando...' : 'Importar planilha'}
           </Button>
           {selectedIds.size > 0 && (
             <Button
@@ -451,24 +457,6 @@ function Transactions({ onNavigate }) {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setFavoriteFilter({ type: filters.type, categoryId: filters.categoryId, search: filters.search })}
-            title="Salvar filtro atual como favorito"
-          >
-            Salvar filtro
-          </Button>
-          {favoriteFilter && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setFilters(prev => ({ ...prev, ...favoriteFilter }))}
-              title="Aplicar filtro favorito"
-            >
-              Aplicar favorito
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
             onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
             aria-expanded={showAdvancedFilters}
           >
@@ -531,11 +519,11 @@ function Transactions({ onNavigate }) {
               {typeof activeFiltersCount === 'number' ? activeFiltersCount : 'ativos'} filtro{typeof activeFiltersCount === 'number' && activeFiltersCount > 1 ? 's' : ''} ativo{typeof activeFiltersCount === 'number' && activeFiltersCount > 1 ? 's' : ''}
               <button
                 type="button"
-                className="badge-clear"
+              className="badge-clear"
                 onClick={handleClearAllFilters}
                 aria-label="Limpar todos os filtros"
               >
-                <X size={10} strokeWidth={2} aria-hidden="true" />
+                <X size={12} strokeWidth={2.5} aria-hidden="true" />
               </button>
             </Badge>
           </div>
@@ -544,7 +532,7 @@ function Transactions({ onNavigate }) {
 
       <section className="section">
         <div className="section-header">
-          <h2 className="section-title">Histórico de movimentações ({filteredTransactions.length})</h2>
+          <h2 className="section-title">Histórico de movimentações ({data?.total ?? filteredTransactions.length})</h2>
         </div>
 
         {loading && !data ? (
@@ -588,7 +576,8 @@ function Transactions({ onNavigate }) {
             )}
           </Card>
         ) : (
-          <div className="table-container" tabIndex={0} role="region" aria-label="Tabela com rolagem horizontal">
+          <>
+          <div className="table-container transaction-table-container" tabIndex={0} role="region" aria-label="Tabela com rolagem horizontal">
             <table className="table" role="table">
               <caption className="sr-only">Histórico de movimentações</caption>
               <thead>
@@ -678,7 +667,7 @@ function Transactions({ onNavigate }) {
                             aria-label={`Duplicar movimentação ${transaction.description}`}
                             title="Duplicar"
                           >
-                            <Copy size={14} aria-hidden="true" />
+                            <CopyStateIcon size={16} />
                           </Button>
                           <Button
                             variant="ghost"
@@ -704,6 +693,61 @@ function Transactions({ onNavigate }) {
               </tbody>
             </table>
           </div>
+          <div className="transactions-mobile-list" role="list" aria-label="Movimentações">
+            {filteredTransactions.map(transaction => (
+              <article className="transaction-mobile-card" role="listitem" key={`mobile-${transaction.id}`}>
+                <div className="transaction-mobile-topline">
+                  <label className="transaction-mobile-select">
+                    <input
+                      type="checkbox"
+                      aria-label={`Selecionar ${transaction.description}`}
+                      checked={selectedIds.has(transaction.id)}
+                      onChange={() => toggleSelectRow(transaction.id)}
+                    />
+                    <span>{formatDate(transaction.date)}</span>
+                  </label>
+                  <strong className={`transaction-value-${transaction.type}`}>
+                    {transaction.type === 'income' ? '+' : transaction.type === 'expense' ? '-' : ''}
+                    {maskValue(formatCurrency(transaction.amount), hideValues)}
+                  </strong>
+                </div>
+                <div className="transaction-mobile-description">
+                  <strong>{transaction.description}</strong>
+                  {transaction.notes && <span>{transaction.notes}</span>}
+                </div>
+                <div className="transaction-mobile-meta">
+                  <label className="transaction-mobile-category">
+                    <span>Categoria</span>
+                    <select
+                      className="form-select"
+                      value={transaction.categoryId || ''}
+                      onChange={event => handleInlineCategoryChange(transaction, event.target.value)}
+                      aria-label={`Categoria de ${transaction.description}`}
+                    >
+                      <option value="">Sem categoria</option>
+                      {categories.filter(category => category.type === transaction.type).map(category => (
+                        <option key={category.id} value={category.id}>{category.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <TypeBadge type={transaction.type} />
+                </div>
+                <div className="transaction-mobile-actions">
+                  <Button variant="ghost" size="sm" onClick={() => handleOpenModal({ ...transaction, id: undefined })} aria-label={`Duplicar movimentação ${transaction.description}`}>Duplicar</Button>
+                  <Button variant="ghost" size="sm" onClick={() => handleOpenModal(transaction)} aria-label={`Editar movimentação ${transaction.description}`}>Editar</Button>
+                  <Button variant="ghost" size="sm" onClick={() => handleDelete(transaction)} aria-label={`Excluir movimentação ${transaction.description}`}>Excluir</Button>
+                </div>
+              </article>
+            ))}
+          </div>
+          </>
+        )}
+        {Number(data?.totalPages) > 1 && (
+          <nav aria-label="Páginas de movimentações" className="pagination-controls" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, padding: 16 }}>
+            <Button variant="secondary" size="sm" disabled={page <= 1 || loading} onClick={() => { setSelectedIds(new Set()); setPage(value => value - 1) }}>Anterior</Button>
+            <span aria-live="polite">Página {page} de {data.totalPages}</span>
+            <Button variant="secondary" size="sm" disabled={page >= data.totalPages || loading} onClick={() => { setSelectedIds(new Set()); setPage(value => value + 1) }}>Próxima</Button>
+          </nav>
         )}
       </section>
 

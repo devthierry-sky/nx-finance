@@ -4,7 +4,9 @@ import { brapiProvider, MarketDataError } from './brapiProvider.js'
 import { benchmarkProvider, BENCHMARKS } from './benchmarkProvider.js'
 import { assertActor, ownerWhere, assertOwnedResource } from '../../lib/scoping.js'
 
-const QUOTE_CACHE_TTL_MS = 5 * 60 * 1000
+// brapi's free tier refreshes quotes every 30 minutes. Reuse the shared cache
+// for that interval so page loads and manual refreshes do not duplicate calls.
+const QUOTE_CACHE_TTL_MS = 30 * 60 * 1000
 const quoteCache = new Map()
 
 function cacheQuote(ticker, quote) {
@@ -448,8 +450,17 @@ export async function runUserQuoteRefresh(actor, { force = false, source = 'manu
  * Atualiza cotações de TODOS os usuários (job de sistema).
  */
 export function startAutomaticQuoteRefresh({
-  intervalMs = Number(process.env.MARKET_REFRESH_INTERVAL_MS) || 15 * 60 * 1000
+  enabled = process.env.MARKET_AUTO_REFRESH_ENABLED === 'true',
+  intervalMs = Number(process.env.MARKET_REFRESH_INTERVAL_MS) || 60 * 60 * 1000
 } = {}) {
+  if (!enabled) {
+    return {
+      started: false,
+      reason: 'Rotina automática desativada para preservar a cota de mercado.',
+      intervalMs: null
+    }
+  }
+
   if (automaticTimer || automaticInitialTimer) {
     return {
       started: false,

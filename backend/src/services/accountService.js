@@ -1,10 +1,14 @@
 import { prisma } from '../lib/prisma.js'
 import { assertActor } from '../lib/scoping.js'
 import { deleteBillingForAccount } from './billingService.js'
+import { removeUserBackups } from './backupSchedulerService.js'
+import { recordAuditEvent } from './auditEventService.js'
 
 export async function deleteAccount(actor) {
   const { userId } = assertActor(actor)
+  await recordAuditEvent(userId, 'account.delete_requested')
   await deleteBillingForAccount(userId)
+  await removeUserBackups(userId)
 
   await prisma.$transaction(async tx => {
     await tx.payment.deleteMany({ where: { userId } })

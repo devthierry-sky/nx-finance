@@ -157,6 +157,7 @@ export function normalizeRecurringBill(bill) {
     endDate: endDate ? toDateOnlyString(endDate) : null,
     paidOccurrences,
     legacyStatusMigrated,
+    autoCreate: bill.autoCreate === true,
     amountMode,
     occurrenceAmounts
   }

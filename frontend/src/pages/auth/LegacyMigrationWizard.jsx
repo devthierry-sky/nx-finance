@@ -117,7 +117,7 @@ export function LegacyMigrationWizard({ onComplete }) {
     <div className="migration-wizard">
       <header className="migration-header">
         <div className="migration-container">
-          <NxBrandLogo size={32} showBadge={true} badgeText="360°" />
+          <NxBrandLogo size={32} />
           <h1 className="migration-title">Importar seus dados do Monevo</h1>
           <p className="migration-subtitle">Etapa {stepIndex + 1} de {STEPS.length} · {current.title}</p>
         </div>

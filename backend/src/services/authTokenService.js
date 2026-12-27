@@ -102,6 +102,12 @@ export async function sendVerificationEmail({ db, user, env = process.env }) {
   return createToken({ db, userId: user.id, email: user.email, type: 'verify_email', env })
 }
 
+export async function requestEmailVerification({ db, email, env = process.env }) {
+  emailConfig(env)
+  const user = await db.user.findUnique({ where: { email: email.toLowerCase() } })
+  if (user && !user.emailVerifiedAt) await sendVerificationEmail({ db, user, env })
+}
+
 export async function verifyEmail({ db, token, now = new Date() }) {
   if (typeof token !== 'string' || token.length > 256) return false
   const hashed = tokenHash(token)

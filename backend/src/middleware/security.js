@@ -1,4 +1,5 @@
-import { timingSafeEqual } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
+import { prisma } from '../lib/prisma.js'
 
 const LOOPBACK_ADDRESSES = new Set([
   '127.0.0.1',
@@ -48,15 +49,15 @@ export function requireMaintenanceAccess(req, res, next) {
 }
 
 /**
- * Rate limit em memória, sem dependência externa. Suficiente para uma
- * aplicação pessoal; não substitui autenticação.
+ * Rate limit local para tráfego geral. Operações sensíveis usam o contador
+ * compartilhado no PostgreSQL, que também funciona entre processos.
  */
 export function createRateLimiter({ windowMs = 60000, max = 100 } = {}) {
   const hits = new Map()
 
   return (req, res, next) => {
     const now = Date.now()
-    const key = req.socket?.remoteAddress || 'unknown'
+    const key = req.ip || req.socket?.remoteAddress || 'unknown'
     const entry = hits.get(key)
 
     if (!entry || entry.resetAt <= now) {
@@ -81,6 +82,38 @@ export function createRateLimiter({ windowMs = 60000, max = 100 } = {}) {
     }
 
     return next()
+  }
+}
+
+let dbLimiterCleanupCounter = 0
+export function createDatabaseRateLimiter({ windowMs = 60_000, max = 10, namespace = 'default', db = prisma } = {}) {
+  if (!Number.isFinite(windowMs) || windowMs < 1 || !Number.isInteger(max) || max < 1) {
+    throw new RangeError('Invalid database rate limiter configuration')
+  }
+  return async (req, res, next) => {
+    const now = new Date()
+    const address = req.ip || req.socket?.remoteAddress || 'unknown'
+    const key = createHash('sha256').update(`${namespace}:${address}`).digest('hex')
+    try {
+      const [bucket] = await db.$queryRaw`
+        INSERT INTO "RateLimitBucket" ("key", "count", "resetAt")
+        VALUES (${key}, 1, ${new Date(now.getTime() + windowMs)})
+        ON CONFLICT ("key") DO UPDATE SET
+          "count" = CASE WHEN "RateLimitBucket"."resetAt" <= ${now}
+            THEN 1 ELSE "RateLimitBucket"."count" + 1 END,
+          "resetAt" = CASE WHEN "RateLimitBucket"."resetAt" <= ${now}
+            THEN EXCLUDED."resetAt" ELSE "RateLimitBucket"."resetAt" END
+        RETURNING "count", "resetAt"
+      `
+      if (++dbLimiterCleanupCounter % 200 === 0) {
+        await db.rateLimitBucket.deleteMany({ where: { resetAt: { lt: now } } })
+      }
+      if (bucket.count > max) {
+        res.set('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt.getTime() - now.getTime()) / 1000))))
+        return res.status(429).json({ error: 'Muitas requisições. Tente novamente em instantes.' })
+      }
+      return next()
+    } catch (error) { return next(error) }
   }
 }
 

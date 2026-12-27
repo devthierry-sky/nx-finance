@@ -8,6 +8,7 @@ export const LEGACY_STORAGE_KEYS = {
   categories: 'monevo_categories',
   investments: 'monevo_investments',
   recurringBills: 'monevo_recurring_bills',
+  creditCards: 'monevo_credit_cards',
   transactions: 'monevo_transactions',
   budgets: 'monevo_budgets',
   goals: 'monevo_goals'
@@ -215,7 +216,8 @@ function normalizeRecurringBillRecord(record, index, issues) {
     endDate: normalized.endDate ? dateOnly(normalized.endDate) : null,
     paidOccurrences: normalized.paidOccurrences,
     occurrenceAmounts: normalized.occurrenceAmounts,
-    legacyStatusMigrated: true
+    legacyStatusMigrated: true,
+    autoCreate: normalized.autoCreate === true
   }
 }
 
@@ -262,7 +264,8 @@ function normalizeTransaction(record, index, issues) {
     recurringOccurrenceDate: record.recurringOccurrenceDate
       ? dateOnly(record.recurringOccurrenceDate)
       : null,
-    investmentId: nullableId(record.investmentId)
+    investmentId: nullableId(record.investmentId),
+    creditCardId: nullableId(record.creditCardId)
   }
 }
 
@@ -372,6 +375,16 @@ export function buildMigrationPayload(source) {
     categories: (input.categories || []).map((record, index) => normalizeCategory(record, index, issues)),
     investments: (input.investments || []).map((record, index) => normalizeInvestment(record, index, issues)),
     recurringBills: (input.recurringBills || []).map((record, index) => normalizeRecurringBillRecord(record, index, issues)),
+    creditCards: (input.creditCards || []).map((record, index) => ({
+      id: text(record.id) || `local-credit-card-${index}`,
+      name: text(record.name),
+      brand: record.brand ?? null,
+      lastFour: record.lastFour ?? null,
+      creditLimit: record.creditLimit == null ? null : Number(record.creditLimit),
+      closingDay: Number(record.closingDay),
+      dueDay: Number(record.dueDay),
+      color: record.color ?? null
+    })),
     transactions: (input.transactions || []).map((record, index) => normalizeTransaction(record, index, issues)),
     budgets: (input.budgets || []).map((record, index) => normalizeBudget(record, index, issues)),
     goals: (input.goals || []).map((record, index) => normalizeGoal(record, index, issues)),

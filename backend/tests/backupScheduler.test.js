@@ -4,8 +4,8 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { prisma } from '../src/lib/prisma.js'
-import { writeDailyBackup, runDailyBackupsForAllUsers, uploadBackupToS3 } from '../src/services/backupSchedulerService.js'
-import { createHash } from 'node:crypto'
+import { writeDailyBackup, runDailyBackupsForAllUsers, runAutomaticBackup, getAutomaticBackupStatus, uploadBackupToS3 } from '../src/services/backupSchedulerService.js'
+import { createDecipheriv, createHash } from 'node:crypto'
 import { testActor } from './helpers.js'
 
 const directories = []
@@ -16,6 +16,7 @@ function makeSnapshotClient() {
     category: empty,
     investment: empty,
     recurringBill: empty,
+    creditCard: empty,
     recurringBillOccurrence: empty,
     transaction: empty,
     budget: empty,
@@ -31,6 +32,15 @@ async function createDirectory() {
   const directory = await mkdtemp(join(tmpdir(), 'monevo-backup-'))
   directories.push(directory)
   return directory
+}
+
+function decryptBackup(payload) {
+  assert.ok(Buffer.isBuffer(payload))
+  assert.equal(payload.subarray(0, 4).toString(), 'NXB1')
+  const key = Buffer.from(process.env.BACKUP_ENCRYPTION_KEY, 'hex')
+  const decipher = createDecipheriv('aes-256-gcm', key, payload.subarray(4, 16))
+  decipher.setAuthTag(payload.subarray(16, 32))
+  return Buffer.concat([decipher.update(payload.subarray(32)), decipher.final()]).toString('utf8')
 }
 
 after(async () => {
@@ -49,9 +59,9 @@ test('backup diário grava snapshot completo com nome por data', async () => {
     now: new Date('2026-12-23T10:00:00.000Z')
   })
 
-  assert.ok(result.file.endsWith('monevo-backup-2026-12-23.json'))
+  assert.ok(result.file.endsWith('monevo-backup-2026-12-23.json.enc'))
 
-  const payload = JSON.parse(await readFile(result.file, 'utf8'))
+  const payload = JSON.parse(decryptBackup(await readFile(result.file)))
   assert.equal(payload.kind, 'automatic')
   for (const key of ['categories', 'transactions', 'investmentTransactions', 'investmentIncomes']) {
     assert.ok(Array.isArray(payload[key]), `${key} deve estar no backup`)
@@ -75,13 +85,34 @@ test('backup de todos os usuários grava um snapshot por usuário', async () => 
   assert.deepEqual(results.map(result => result.userId), ['user-a', 'user-b'])
   for (const userId of ['user-a', 'user-b']) {
     const files = await readdir(join(directory, userId))
-    assert.deepEqual(files, ['monevo-backup-2026-12-23.json'])
+    assert.deepEqual(files, ['monevo-backup-2026-12-23.json.enc'])
   }
+})
+
+test('backup parcial falho aparece no estado de saúde como falha', async () => {
+  const directory = await createDirectory()
+  const client = {
+    ...makeSnapshotClient(),
+    user: { async findMany() { return [{ id: 'user-ok' }, { id: 'user-fail' }] } },
+    category: {
+      async findMany(args) {
+        if (args.where.userId === 'user-fail') throw new Error('simulated backup failure')
+        return []
+      }
+    }
+  }
+  const result = await runAutomaticBackup({
+    runAll: true,
+    options: { client, directory, now: new Date('2026-12-23T10:00:00.000Z') }
+  })
+  const health = getAutomaticBackupStatus()
+  assert.equal(result.filter(item => item.error).length, 1)
+  assert.equal(Boolean(health.lastError), true)
 })
 
 test('espelhamento S3 assina o PUT (SigV4) e envia o arquivo', async () => {
   const directory = await createDirectory()
-  const file = join(directory, 'monevo-backup-2026-12-23.json')
+  const file = join(directory, 'monevo-backup-2026-12-23.json.enc')
   const content = '{"captured":true}'
   await writeFile(file, content)
 
@@ -103,8 +134,8 @@ test('espelhamento S3 assina o PUT (SigV4) e envia o arquivo', async () => {
   })
 
   assert.equal(result.uploaded, true)
-  assert.equal(result.key, 'user-a/monevo-backup-2026-12-23.json')
-  assert.match(captured.url, /\/nx-backups\/user-a\/monevo-backup-2026-12-23\.json$/)
+  assert.equal(result.key, 'user-a/monevo-backup-2026-12-23.json.enc')
+  assert.match(captured.url, /\/nx-backups\/user-a\/monevo-backup-2026-12-23\.json\.enc$/)
   assert.equal(captured.init.method, 'PUT')
   assert.match(captured.init.headers.Authorization, /^AWS4-HMAC-SHA256 Credential=AKIDTEST\/20261223\/sa-east-1\/s3\/aws4_request/)
   assert.equal(
@@ -121,7 +152,7 @@ test('mesmo dia sobrescreve o arquivo e não duplica', async () => {
   await writeDailyBackup({ actor: testActor, directory, client: makeSnapshotClient(), now: new Date('2026-12-23T18:00:00.000Z') })
 
   const files = (await readdir(join(directory, testActor.userId))).filter(name => name.startsWith('monevo-backup-'))
-  assert.deepEqual(files, ['monevo-backup-2026-12-23.json'])
+  assert.deepEqual(files, ['monevo-backup-2026-12-23.json.enc'])
 })
 
 test('retenção remove backups mais antigos que o limite', async () => {
@@ -145,5 +176,5 @@ test('retenção remove backups mais antigos que o limite', async () => {
   assert.ok(!files.includes('monevo-backup-2026-01-01.json'))
   assert.ok(files.includes('monevo-backup-2026-12-01.json'))
   assert.ok(files.includes('arquivo-alheio.txt'))
-  assert.ok(files.includes('monevo-backup-2026-12-23.json'))
+  assert.ok(files.includes('monevo-backup-2026-12-23.json.enc'))
 })

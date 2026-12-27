@@ -30,8 +30,8 @@ function DashboardInsights({ insights, onAction }) {
     <section className="section dashboard-insights" aria-labelledby="dashboard-insights-title">
       <div className="section-header">
         <div>
-          <h2 id="dashboard-insights-title" className="section-title">Insights do mês</h2>
-          <p className="section-subtitle">Sinais calculados a partir do período selecionado</p>
+          <h2 id="dashboard-insights-title" className="section-title">Dicas do mês</h2>
+          <p className="section-subtitle">Avisos e oportunidades com base nas suas movimentações</p>
         </div>
       </div>
 

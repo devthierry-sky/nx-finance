@@ -27,7 +27,8 @@ function createEmptyForm(type = 'expense') {
     categoryId: '',
     date: getTodayString(),
     endDate: '',
-    notes: ''
+    notes: '',
+    creditCardId: ''
   }
 }
 
@@ -45,7 +46,8 @@ function formFromTransaction(transaction) {
     categoryId: transaction.categoryId || '',
     date: transaction.date,
     endDate: '',
-    notes: transaction.notes || ''
+    notes: transaction.notes || '',
+    creditCardId: transaction.creditCardId || ''
   }
 }
 
@@ -74,6 +76,7 @@ function TransactionFormContent({
   defaultType = 'expense'
 }) {
   const [categories, setCategories] = useState([])
+  const [creditCards, setCreditCards] = useState([])
   const [categoriesLoading, setCategoriesLoading] = useState(true)
   const [formData, setFormData] = useState(() =>
     transaction ? formFromTransaction(transaction) : createEmptyForm(defaultType)
@@ -85,9 +88,11 @@ function TransactionFormContent({
   useEffect(() => {
     const controller = new AbortController()
 
-    dataService.categories
-      .getAll({ signal: controller.signal })
-      .then(setCategories)
+    Promise.all([
+      dataService.categories.getAll({ signal: controller.signal }),
+      dataService.creditCards.getAll({ signal: controller.signal })
+    ])
+      .then(([loadedCategories, loadedCards]) => { setCategories(loadedCategories); setCreditCards(loadedCards) })
       .catch(error => {
         if (error?.name !== 'AbortError') {
           setSubmitError(error?.message || 'Não foi possível carregar as categorias.')
@@ -130,7 +135,8 @@ function TransactionFormContent({
       type: formData.type,
       categoryId: formData.categoryId,
       date: formData.date,
-      notes: formData.notes.trim()
+      notes: formData.notes.trim(),
+      creditCardId: formData.type === 'expense' ? formData.creditCardId || null : null
     }
 
     setIsSaving(true)
@@ -232,6 +238,16 @@ function TransactionFormContent({
           ]}
           required
         />
+        {formData.type === 'expense' && creditCards.length > 0 && (
+          <Select
+            name="creditCardId"
+            label="Pago no cartão (opcional)"
+            value={formData.creditCardId}
+            onChange={event => setFormData({ ...formData, creditCardId: event.target.value })}
+            options={creditCards.map(card => ({ value: card.id, label: card.name }))}
+            placeholder="Não é uma compra no cartão"
+          />
+        )}
         <Select
           name="categoryId"
           label="Categoria"

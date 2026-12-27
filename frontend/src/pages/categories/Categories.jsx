@@ -52,7 +52,12 @@ import {
   Shirt,
   Receipt,
   PiggyBank,
-  ShoppingCart
+  ShoppingCart,
+  Fuel,
+  ShieldCheck,
+  Baby,
+  HandCoins,
+  Search
 } from 'lucide-react'
 import '../../App.css'
 
@@ -90,6 +95,10 @@ const iconComponentMap = {
   Wrench,
   Shirt,
   Receipt,
+  Fuel,
+  ShieldCheck,
+  Baby,
+  HandCoins,
   PiggyBank,
   ShoppingCart
 }
@@ -139,6 +148,7 @@ const EMPTY_DATA = {
   goals: [],
   recurringBills: []
 }
+const EMPTY_TRANSACTION_STATS = Object.freeze({})
 
 const TYPE_LABELS = {
   income: 'Receitas',
@@ -178,27 +188,33 @@ const DEFAULT_ICONS = [
   { name: 'Gift', component: Gift, label: 'Presentes' },
   { name: 'Music', component: Music, label: 'Streaming' },
   { name: 'Wrench', component: Wrench, label: 'Manutenção' },
-  { name: 'Receipt', component: Receipt, label: 'Impostos e taxas' }
+  { name: 'Receipt', component: Receipt, label: 'Impostos e taxas' },
+  { name: 'Fuel', component: Fuel, label: 'Combustível' },
+  { name: 'ShieldCheck', component: ShieldCheck, label: 'Seguro' },
+  { name: 'Baby', component: Baby, label: 'Família e crianças' },
+  { name: 'HandCoins', component: HandCoins, label: 'Empréstimos e dívidas' }
 ]
 
 function Categories() {
   const { confirm, notify } = useFeedback()
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
-    const [categories, transactions, budgets, goals, recurringBills] = await Promise.all([
+    const [categories, transactionStats, budgets, goals, recurringBills] = await Promise.all([
       dataService.categories.getAll({ signal }),
-      dataService.transactions.getAll({ signal }),
+      dataService.transactions.getCategoryStats({ signal }),
       dataService.budgets.getAll({ signal }),
       dataService.goals.getAll({ signal }),
       dataService.recurringBills.getAll({ signal })
     ])
-    return { categories, transactions, budgets, goals, recurringBills }
+    return { categories, transactionStats, budgets, goals, recurringBills }
   }, [])
   const categories = data?.categories ?? EMPTY_DATA.categories
-  const transactions = data?.transactions ?? EMPTY_DATA.transactions
+  const transactionStats = data?.transactionStats ?? EMPTY_TRANSACTION_STATS
   const budgets = data?.budgets ?? EMPTY_DATA.budgets
   const goals = data?.goals ?? EMPTY_DATA.goals
   const recurringBills = data?.recurringBills ?? EMPTY_DATA.recurringBills
   const [activeTab, setActiveTab] = usePersistentState('categories:tab', 'all')
+  const [categorySearch, setCategorySearch] = useState('')
+  const [iconSearch, setIconSearch] = useState('')
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingCategory, setEditingCategory] = useState(null)
   const [formData, setFormData] = useState({
@@ -217,20 +233,20 @@ function Categories() {
 
   const categoriesWithUsage = useMemo(() => {
     return categories.map(cat => {
-      const linkedTransactions = transactions.filter(t => t.categoryId === cat.id)
+      const transactionStat = transactionStats[cat.id] || { count: 0, amount: 0 }
       const linkedBudgets = budgets.filter(b => b.categoryId === cat.id)
       const linkedGoals = goals.filter(g => g.categoryId === cat.id)
       const linkedBills = recurringBills.filter(b => b.categoryId === cat.id)
-      const totalAmount = linkedTransactions.reduce((sum, t) => sum + t.amount, 0)
+      const totalAmount = Number(transactionStat.amount || 0)
       const referenceCount =
-        linkedTransactions.length +
+        Number(transactionStat.count || 0) +
         linkedBudgets.length +
         linkedGoals.length +
         linkedBills.length
 
       return {
         ...cat,
-        transactionCount: linkedTransactions.length,
+        transactionCount: Number(transactionStat.count || 0),
         budgetCount: linkedBudgets.length,
         goalCount: linkedGoals.length,
         recurringBillCount: linkedBills.length,
@@ -238,12 +254,23 @@ function Categories() {
         totalAmount
       }
     })
-  }, [categories, transactions, budgets, goals, recurringBills])
+  }, [categories, transactionStats, budgets, goals, recurringBills])
 
   const filteredCategories = useMemo(() => {
-    if (activeTab === 'all') return categoriesWithUsage
-    return categoriesWithUsage.filter(c => c.type === activeTab)
-  }, [categoriesWithUsage, activeTab])
+    const query = categorySearch.trim().toLocaleLowerCase('pt-BR')
+    return categoriesWithUsage.filter(category =>
+      (activeTab === 'all' || category.type === activeTab) &&
+      (!query || category.name.toLocaleLowerCase('pt-BR').includes(query))
+    )
+  }, [categoriesWithUsage, activeTab, categorySearch])
+
+  const filteredIcons = useMemo(() => {
+    const query = iconSearch.trim().toLocaleLowerCase('pt-BR')
+    if (!query) return DEFAULT_ICONS
+    return DEFAULT_ICONS.filter(icon =>
+      `${icon.label} ${icon.name}`.toLocaleLowerCase('pt-BR').includes(query)
+    )
+  }, [iconSearch])
 
   const reassignTargets = useMemo(() => {
     if (!reassignCategory) return []
@@ -273,6 +300,7 @@ function Categories() {
       })
     }
     setErrors({})
+    setIconSearch('')
     setIsModalOpen(true)
   }
 
@@ -285,6 +313,7 @@ function Categories() {
       icon: DEFAULT_ICONS[0].name
     })
     setErrors({})
+    setIconSearch('')
   }
 
   const validateForm = () => {
@@ -459,7 +488,8 @@ function Categories() {
 
       {error && <ErrorState message={error.message} onRetry={reload} />}
 
-      <div className="tabs" role="group" aria-label="Filtrar por tipo" style={{ marginBottom: '24px' }}>
+      <div className="category-controls">
+      <div className="tabs" role="group" aria-label="Filtrar por tipo">
         <button
           type="button"
           aria-pressed={activeTab === 'all'}
@@ -493,25 +523,38 @@ function Categories() {
           Investimentos ({categoriesWithUsage.filter(c => c.type === 'investment').length})
         </button>
       </div>
+      <label className="category-search">
+        <Search size={16} aria-hidden="true" />
+        <span className="sr-only">Buscar categoria</span>
+        <input
+          type="search"
+          value={categorySearch}
+          onChange={event => setCategorySearch(event.target.value)}
+          placeholder="Buscar categoria"
+        />
+      </label>
+      </div>
 
       {loading && !data ? (
         <CardsSkeleton count={6} />
       ) : filteredCategories.length === 0 ? (
-        <Card className="empty-state">
+        <Card className="empty-state category-empty-state">
           <div className="empty-state-icon" aria-hidden="true">
             <Tags size={28} strokeWidth={1.5} />
           </div>
           <h3 className="empty-state-title">
-            {activeTab === 'all' ? 'Nenhuma categoria cadastrada' : `Nenhuma categoria de ${TYPE_LABELS[activeTab].toLowerCase()}`}
+            {categorySearch ? 'Nenhuma categoria encontrada' : activeTab === 'all' ? 'Nenhuma categoria cadastrada' : `Nenhuma categoria de ${TYPE_LABELS[activeTab].toLowerCase()}`}
           </h3>
           <p className="empty-state-description">
-            {activeTab === 'all'
+            {categorySearch
+              ? `Não encontramos categorias com “${categorySearch}”. Tente outro nome ou limpe a busca.`
+              : activeTab === 'all'
               ? 'Crie suas primeiras categorias para organizar suas movimentações.'
               : `Adicione categorias do tipo "${TYPE_LABELS[activeTab].toLowerCase()}" para organizá-las.`}
           </p>
-          <Button variant="primary" onClick={() => handleOpenModal()}>
-            Criar categoria
-          </Button>
+          {categorySearch
+            ? <Button variant="secondary" onClick={() => setCategorySearch('')}>Limpar busca</Button>
+            : <Button variant="primary" onClick={() => handleOpenModal()}>Criar categoria</Button>}
         </Card>
       ) : (
         <div className="category-grid">
@@ -629,8 +672,18 @@ function Categories() {
           </div>
           <div className="form-group">
             <label className="form-label">Ícone</label>
-            <div className="icon-picker-grid">
-              {DEFAULT_ICONS.map((icon) => {
+            <label className="category-search category-icon-search">
+              <Search size={16} aria-hidden="true" />
+              <span className="sr-only">Buscar ícone</span>
+              <input
+                type="search"
+                value={iconSearch}
+                onChange={event => setIconSearch(event.target.value)}
+                placeholder="Buscar ícone (ex.: combustível)"
+              />
+            </label>
+            {filteredIcons.length > 0 ? <div className="icon-picker-grid">
+              {filteredIcons.map((icon) => {
                 const IconComponent = icon.component
                 const isSelected = formData.icon === icon.name
                 const typeColor = TYPE_COLORS[formData.type]
@@ -652,7 +705,7 @@ function Categories() {
                   </Tooltip>
                 )
               })}
-            </div>
+            </div> : <p className="form-hint">Nenhum ícone encontrado. Tente outro nome.</p>}
           </div>
           <div className="card-footer">
             <Button variant="secondary" type="button" onClick={handleCloseModal}>

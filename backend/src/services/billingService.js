@@ -583,6 +583,47 @@ export async function processWebhook({ provider, rawBody, signature }) {
   if (typeof event.id !== 'string' || typeof event.type !== 'string' || !event.data?.object) {
     throw billingError('Evento Stripe inválido.', 400, 'INVALID_WEBHOOK_BODY')
   }
-  const result = await handleStripeEvent(event)
-  return { provider, eventType: event.type, ...result }
+  const now = new Date()
+  const lockExpiresAt = new Date(now.getTime() + 5 * 60_000)
+  let receipt
+  try {
+    receipt = await prisma.billingWebhookEvent.create({
+      data: { provider, eventId: event.id, eventType: event.type, lockExpiresAt }
+    })
+  } catch (error) {
+    if (error?.code !== 'P2002') throw error
+    const existing = await prisma.billingWebhookEvent.findUnique({
+      where: { provider_eventId: { provider, eventId: event.id } }
+    })
+    if (!existing) throw error
+    if (existing.status === 'processed') return { provider, eventType: event.type, processed: true, duplicate: true }
+    if (existing.status === 'processing' && existing.lockExpiresAt > now) {
+      return { provider, eventType: event.type, processed: true, duplicate: true, inProgress: true }
+    }
+    const claimed = await prisma.billingWebhookEvent.updateMany({
+      where: { id: existing.id, status: existing.status, lockExpiresAt: existing.lockExpiresAt },
+      data: { status: 'processing', lockExpiresAt, attemptCount: { increment: 1 }, lastErrorCode: null }
+    })
+    if (!claimed.count) return { provider, eventType: event.type, processed: true, duplicate: true, inProgress: true }
+    receipt = existing
+  }
+
+  try {
+    const result = await handleStripeEvent(event)
+    await prisma.billingWebhookEvent.update({
+      where: { id: receipt.id },
+      data: { status: 'processed', processedAt: new Date(), lockExpiresAt: new Date() }
+    })
+    return { provider, eventType: event.type, ...result }
+  } catch (error) {
+    await prisma.billingWebhookEvent.update({
+      where: { id: receipt.id },
+      data: {
+        status: 'failed',
+        lockExpiresAt: new Date(),
+        lastErrorCode: /^[A-Z0-9_]{1,80}$/.test(error?.code || '') ? error.code : 'PROCESSING_FAILED'
+      }
+    }).catch(updateError => logger.error({ err: updateError }, 'Could not record Stripe webhook failure'))
+    throw error
+  }
 }

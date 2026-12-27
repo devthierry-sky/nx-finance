@@ -150,7 +150,7 @@ No `backend/.env`, o essencial:
 
 - `DATABASE_URL` (obrigatório)
 - `AUTH_MODE=required` (padrão; exige sessão) — ou `legacy_local` **somente em desenvolvimento**, com `LEGACY_LOCAL_USER_ID` de um usuário existente no banco
-- Opcionais: `PORT`/`HOST`, `APP_ORIGIN`, `BRAPI_TOKEN`, `CORS_ORIGINS`, variáveis OIDC (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`) para Google, `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` para checkout, `MAINTENANCE_ALLOW_REMOTE`/`MAINTENANCE_ADMIN_TOKEN`
+- Opcionais: `PORT`/`HOST`, `APP_ORIGIN`, `BRAPI_TOKEN`, `MARKET_AUTO_REFRESH_ENABLED` (padrão `false`, para não consumir cota em segundo plano), `MARKET_REFRESH_INTERVAL_MS`, `CORS_ORIGINS`, variáveis OIDC (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`) para Google, `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` para checkout, `MAINTENANCE_ALLOW_REMOTE`/`MAINTENANCE_ADMIN_TOKEN`
 
 No `frontend/.env`, apenas `VITE_API_URL` (padrão já é `http://localhost:3001/api`).
 

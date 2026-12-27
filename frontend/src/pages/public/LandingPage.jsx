@@ -110,7 +110,7 @@ export function LandingPage() {
       icon: TrendingUp,
       title: 'Metas e carteira de investimentos',
       text: 'Acompanhe reserva de emergência, objetivos de médio prazo e evolução da carteira em um só lugar.',
-      detail: 'Cotações e benchmarks',
+      detail: 'Cotações e índices de comparação',
     },
     {
       icon: Search,
@@ -165,7 +165,7 @@ export function LandingPage() {
       limits: [
         { text: 'Todos os recursos do plano Básico', included: true },
         { text: 'Lançamentos, categorias e metas ilimitados', included: true },
-        { text: 'Carteira de investimentos, cotações e benchmarks', included: true },
+        { text: 'Carteira de investimentos, cotações e comparação de resultados', included: true },
       ],
       cta: 'Criar conta',
       highlighted: true,
@@ -205,7 +205,7 @@ export function LandingPage() {
     },
     {
       q: 'Posso acompanhar minhas metas e investimentos?',
-      a: 'Sim. Acompanhe o progresso das suas metas e consulte sua carteira de investimentos no mesmo aplicativo.',
+      a: 'Sim. Acompanhe o progresso das suas metas e, nos planos Profissional e Vitalício, consulte sua carteira de investimentos no mesmo aplicativo.',
     },
     {
       q: 'Posso exportar meu histórico financeiro?',
@@ -226,7 +226,7 @@ export function LandingPage() {
       <header className={`landing-header ${headerVisible ? '' : 'is-hidden'}`}>
         <div className="landing-container">
           <div className="landing-header-inner">
-            <NxBrandLogo size={30} showBadge={false} className="header-logo" />
+            <NxBrandLogo size={30} className="header-logo" />
             <nav className="landing-nav" aria-label="Navegação principal">
               <a href="#recursos" className="nav-link">Recursos</a>
               <a href="#como-funciona" className="nav-link">Como funciona</a>
@@ -259,7 +259,13 @@ export function LandingPage() {
                 <Button variant="primary" onClick={() => (window.location.href = '/entrar?mode=register')} className="hero-btn-primary">
                   Criar conta
                 </Button>
-                <Button variant="secondary" onClick={() => document.getElementById('recursos')?.scrollIntoView({ behavior: 'smooth' })} className="hero-btn-secondary">
+                <Button
+                  variant="secondary"
+                  onClick={() => document.getElementById('recursos')?.scrollIntoView({
+                    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+                  })}
+                  className="hero-btn-secondary"
+                >
                   Ver como funciona
                 </Button>
               </div>

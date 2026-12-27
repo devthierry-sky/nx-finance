@@ -65,6 +65,10 @@ async function assertOwnedReferences(db, data, actor) {
     })
     if (!bill) throw new Error('INVALID_RECURRING_LINK')
   }
+  if (data.creditCardId) {
+    const card = await db.creditCard.findFirst({ where: { id: data.creditCardId, userId: actor.userId }, select: { id: true } })
+    if (!card) throw new Error('INVALID_CREDIT_CARD')
+  }
 }
 
 async function assertNoDuplicateOccurrence(db, data, actor, excludeId = null) {
@@ -130,32 +134,63 @@ function transactionData(data) {
     notes: data.notes ?? null,
     recurringBillId: data.recurringBillId ?? null,
     recurringOccurrenceDate: occurrenceDate(data),
-    investmentId: data.investmentId ?? null
+    investmentId: data.investmentId ?? null,
+    creditCardId: data.creditCardId ?? null
   }
 }
 
 export async function getAllTransactions(actor, pagination = null, db = prisma) {
   assertActor(actor)
   if (pagination) {
-    const { page, pageSize } = pagination
+    const { page, pageSize, month, fromMonth, toMonth, type, categoryId, search } = pagination
     const skip = (page - 1) * pageSize
+    const where = ownerWhere(actor, {
+      ...(type ? { type } : {}),
+      ...(categoryId ? { categoryId } : {}),
+      ...(search ? { OR: [
+        { description: { contains: search, mode: 'insensitive' } },
+        { notes: { contains: search, mode: 'insensitive' } },
+        { category: { is: { name: { contains: search, mode: 'insensitive' } } } }
+      ] } : {})
+    })
+    if (month || fromMonth) {
+      const startMonth = month || fromMonth
+      const endMonth = month || toMonth
+      const [startYear, startMonthNumber] = startMonth.split('-').map(Number)
+      const [endYear, endMonthNumber] = endMonth.split('-').map(Number)
+      where.date = {
+        gte: new Date(Date.UTC(startYear, startMonthNumber - 1, 1)),
+        lt: new Date(Date.UTC(endYear, endMonthNumber, 1))
+      }
+    }
+    const summaryWhere = month ? ownerWhere(actor, {
+      date: {
+        gte: new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1)),
+        lt: new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1))
+      }
+    }) : null
     // Sequencial de propósito: `db` pode ser o client de uma transação
     // interativa, e o pg não aceita queries concorrentes no mesmo client.
     const transactions = await db.transaction.findMany({
-      where: ownerWhere(actor),
+      where,
       skip,
       take: pageSize,
       orderBy: [{ date: 'desc' }, { id: 'desc' }],
       include: { category: true }
     })
-    const total = await db.transaction.count({ where: ownerWhere(actor) })
+    const total = await db.transaction.count({ where })
+    const summaryRows = summaryWhere
+      ? await db.transaction.groupBy({ by: ['type'], where: summaryWhere, _sum: { amount: true } })
+      : []
+    const summary = Object.fromEntries(summaryRows.map(row => [row.type, Number(row._sum.amount || 0)]))
 
     return {
       items: transactions.map(serializeTransaction),
       page,
       pageSize,
       total,
-      totalPages: Math.ceil(total / pageSize)
+      totalPages: Math.ceil(total / pageSize),
+      ...(month ? { summary } : {})
     }
   }
 
@@ -179,6 +214,22 @@ export async function getTransactionById(id, actor, db = prisma) {
   })
 
   return serializeTransaction(transaction)
+}
+
+export async function getTransactionCategoryStats(actor, db = prisma) {
+  assertActor(actor)
+  const grouped = await db.transaction.groupBy({
+    by: ['categoryId'],
+    where: ownerWhere(actor),
+    _count: { _all: true },
+    _sum: { amount: true }
+  })
+  return Object.fromEntries(grouped
+    .filter(row => row.categoryId)
+    .map(row => [row.categoryId, {
+      count: row._count._all,
+      amount: Number(row._sum.amount || 0)
+    }]))
 }
 
 export async function createTransaction(data, actor, db = prisma) {

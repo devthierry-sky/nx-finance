@@ -91,6 +91,18 @@ export async function getByMonth(req, res) {
   }
 }
 
+export async function copyFromMonth(req, res) {
+  const schema = z.object({ sourceMonth: monthYearSchema, targetMonth: monthYearSchema })
+  const validation = schema.safeParse(req.body)
+  if (!validation.success) return res.status(400).json({ error: 'Informe os meses de origem e destino no formato YYYY-MM.' })
+  try {
+    return res.json(await budgetService.copyBudgets(validation.data, req.auth))
+  } catch (error) {
+    if (error.code === 'INVALID_BUDGET_COPY') return res.status(400).json({ error: error.message })
+    return handleServiceError(error, res, 'copiar')
+  }
+}
+
 export async function create(req, res) {
   const validation = budgetSchema.safeParse(req.body)
 

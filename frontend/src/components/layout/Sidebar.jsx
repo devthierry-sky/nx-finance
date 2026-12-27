@@ -3,15 +3,14 @@ import {
   ArrowUpDown,
   BarChart3,
   CalendarClock,
-  ChevronLeft,
-  ChevronRight,
   FileText,
   LayoutDashboard,
   Search,
   Settings,
   Tags,
   Target,
-  TrendingUp
+  TrendingUp,
+  X
 } from 'lucide-react'
 import { Tooltip } from '../../components/common/Tooltip'
 import { NxBrandLogo } from '../../components/common/NxBrandLogo'
@@ -39,14 +38,12 @@ const iconComponents = {
   CalendarClock,
   BarChart3,
   Settings,
-  ChevronLeft,
-  ChevronRight,
 }
 
-export function Sidebar({ activePage, onNavigate, collapsed = false, onToggleCollapse, mobileOpen = false, onMobileClose, onOpenSearch }) {
+export function Sidebar({ activePage, onNavigate, collapsed = false, mobileOpen = false, onMobileClose, onOpenSearch }) {
   useEffect(() => {
     if (mobileOpen) {
-      document.querySelector('.sidebar.mobile-open button.sidebar-search')?.focus()
+      document.querySelector('.sidebar.mobile-open button.sidebar-mobile-close')?.focus()
     }
     const handleKeyDown = (event) => {
       if (mobileOpen && event.key === 'Tab') {
@@ -72,14 +69,11 @@ export function Sidebar({ activePage, onNavigate, collapsed = false, onToggleCol
       }
 
       // Só recolhe quando o foco está dentro da sidebar.
-      if (event.target?.closest?.('.sidebar') && !collapsed) {
-        onToggleCollapse?.(true)
-      }
     }
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [collapsed, onToggleCollapse, mobileOpen, onMobileClose])
+  }, [collapsed, mobileOpen, onMobileClose])
 
   return (
     <aside
@@ -89,20 +83,20 @@ export function Sidebar({ activePage, onNavigate, collapsed = false, onToggleCol
       aria-modal={mobileOpen ? 'true' : undefined}
       aria-labelledby={mobileOpen ? 'mobile-sidebar-title' : undefined}
     >
+      {mobileOpen && (
+        <button
+          type="button"
+          className="sidebar-mobile-close"
+          onClick={onMobileClose}
+          aria-label="Fechar menu"
+        >
+          <X size={20} aria-hidden="true" />
+        </button>
+      )}
       <div className="sidebar-header">
         <h2 className="sidebar-logo" id={mobileOpen ? 'mobile-sidebar-title' : undefined} aria-label="NX FINANCE">
-          <NxBrandLogo size={28} showBadge={false} showWordmark={!collapsed} className="sidebar-logo-mark" />
+          <NxBrandLogo size={28} showWordmark={!collapsed} className="sidebar-logo-mark" />
         </h2>
-        <button
-          className="sidebar-toggle"
-          onClick={() => onToggleCollapse?.(!collapsed)}
-          aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'}
-          aria-expanded={!collapsed}
-        >
-          {collapsed
-            ? <ChevronRight size={18} strokeWidth={2} aria-hidden="true" />
-            : <ChevronLeft size={18} strokeWidth={2} aria-hidden="true" />}
-        </button>
       </div>
 
       <button

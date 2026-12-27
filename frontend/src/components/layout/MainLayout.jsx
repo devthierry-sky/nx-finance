@@ -1,16 +1,30 @@
-import { useEffect, useRef, useState } from 'react'
-import { Menu } from 'lucide-react'
+﻿import { useEffect, useRef, useState } from 'react'
+import { Bell, X } from 'lucide-react'
 import { Sidebar } from './Sidebar'
-import { CommandPalette, HelpModal } from '../common'
+import { CommandPalette, HelpModal, MenuCloseIcon } from '../common'
 import { useValueVisibility } from '../../context/valueVisibility'
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts'
 import '../../App.css'
+
+const PAGE_LABELS = {
+  dashboard: 'Visão geral',
+  transactions: 'Movimentações',
+  budgets: 'Orçamentos',
+  goals: 'Metas',
+  investments: 'Investimentos',
+  categories: 'Categorias',
+  'recurring-bills': 'Contas recorrentes',
+  'future-bills': 'Contas futuras',
+  settings: 'Configurações'
+}
 
 export function MainLayout({ children, activePage, onNavigate }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [commandOpen, setCommandOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [alertsOpen, setAlertsOpen] = useState(false)
+  const [alerts, setAlerts] = useState([])
   const mobileMenuButtonRef = useRef(null)
   const commandOpenerRef = useRef(null)
   const wasMobileSidebarOpenRef = useRef(false)
@@ -28,10 +42,25 @@ export function MainLayout({ children, activePage, onNavigate }) {
   }, [])
 
   useEffect(() => {
+    const handleAlerts = event => setAlerts(Array.isArray(event.detail?.insights) ? event.detail.insights : [])
+    window.addEventListener('monevo:alerts-updated', handleAlerts)
+    return () => window.removeEventListener('monevo:alerts-updated', handleAlerts)
+  }, [])
+
+  useEffect(() => {
     if (wasMobileSidebarOpenRef.current && !mobileSidebarOpen) {
       mobileMenuButtonRef.current?.focus()
     }
     wasMobileSidebarOpenRef.current = mobileSidebarOpen
+  }, [mobileSidebarOpen])
+
+  useEffect(() => {
+    if (!mobileSidebarOpen) return undefined
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = previousOverflow
+    }
   }, [mobileSidebarOpen])
 
   const runAction = (action) => {
@@ -93,22 +122,65 @@ export function MainLayout({ children, activePage, onNavigate }) {
         }}
       />
 
-      <button
-        ref={mobileMenuButtonRef}
-        type="button"
-        className="mobile-menu-toggle"
-        inert={mobileSidebarOpen}
-        onClick={() => {
-          if (mobileSidebarOpen) mobileMenuButtonRef.current?.focus()
-          setMobileSidebarOpen(open => !open)
-        }}
-        aria-label={mobileSidebarOpen ? 'Fechar menu' : 'Abrir menu'}
-        aria-expanded={mobileSidebarOpen}
-      >
-        <Menu size={24} />
-      </button>
+      {!mobileSidebarOpen && (
+        <button
+          ref={mobileMenuButtonRef}
+          type="button"
+          className="mobile-menu-toggle"
+          onClick={() => setMobileSidebarOpen(true)}
+          aria-label="Abrir menu"
+          aria-expanded={false}
+        >
+          <MenuCloseIcon size={24} open={false} />
+        </button>
+      )}
 
       <div className={`main-wrapper ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} inert={mobileSidebarOpen}>
+        <header className="app-toolbar">
+          <nav className="app-breadcrumb" aria-label="Localização">
+            <span>NX Finance</span>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">{PAGE_LABELS[activePage] || 'Área pessoal'}</span>
+          </nav>
+          <div className="app-toolbar-actions">
+            <div className="app-alerts-wrap">
+              <button
+                type="button"
+                className="app-alerts-trigger"
+                onClick={() => setAlertsOpen(open => !open)}
+                aria-expanded={alertsOpen}
+                aria-controls="app-alerts"
+                aria-label={`Alertas${alerts.length ? `, ${alerts.length} itens` : ''}`}
+              >
+                <Bell size={18} aria-hidden="true" />
+                <span>Alertas</span>
+                {alerts.length > 0 && <span className="app-alerts-count" aria-hidden="true">{alerts.length}</span>}
+              </button>
+              {alertsOpen && (
+                <section id="app-alerts" className="app-alerts-panel" aria-label="Central de alertas">
+                  <div className="app-alerts-heading">
+                    <div>
+                      <p className="app-alerts-eyebrow">Acompanhe sua conta</p>
+                      <h2>Alertas e insights</h2>
+                    </div>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAlertsOpen(false)} aria-label="Fechar alertas"><X size={16} /></button>
+                  </div>
+                  {alerts.length ? (
+                    <ul className="app-alerts-list">
+                      {alerts.map(alert => (
+                        <li key={alert.id}>
+                          <strong>{alert.title}</strong>
+                          <p>{alert.detail}</p>
+                          {alert.action && <button type="button" className="insight-action" onClick={() => { setAlertsOpen(false); onNavigate(alert.action.page) }}>Ver detalhes</button>}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="app-alerts-empty" role="status">Nenhum alerta para o período selecionado.</p>}
+                </section>
+              )}
+            </div>
+          </div>
+        </header>
         <main className="main-content" id="main-content" tabIndex="-1">
           {children}
         </main>

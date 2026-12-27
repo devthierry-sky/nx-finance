@@ -1,5 +1,6 @@
 import { apiClient } from './api/apiClient.js'
 import { calculations } from './calculations.js'
+import { shiftMonth } from './dashboardSummary.js'
 import {
   addRecurringPeriod,
   generateOccurrences,
@@ -124,7 +125,8 @@ const transactionPayload = transaction => ({
   recurringOccurrenceDate: transaction.recurringOccurrenceDate
     ? dateOnly(transaction.recurringOccurrenceDate)
     : null,
-  investmentId: transaction.investmentId ?? null
+  investmentId: transaction.investmentId ?? null,
+  creditCardId: transaction.creditCardId ?? null
 })
 
 const billPayload = bill => ({
@@ -136,40 +138,78 @@ const billPayload = bill => ({
   frequency: bill.frequency,
   startDate: dateOnly(bill.startDate),
   endDate: bill.endDate ? dateOnly(bill.endDate) : null,
-  ...(bill.legacyStatusMigrated === true ? { legacyStatusMigrated: true } : {})
+  ...(bill.legacyStatusMigrated === true ? { legacyStatusMigrated: true } : {}),
+  ...(bill.autoCreate !== undefined ? { autoCreate: bill.autoCreate === true } : {})
 })
 
 async function loadBillsWithTransactions(options = {}) {
-  const [bills, transactions] = await Promise.all([
-    apiClient.get('/recurring-bills', options),
-    apiClient.get('/transactions', options)
-  ])
+  const bills = await apiClient.get('/recurring-bills', options)
 
   return {
     bills: asList(bills).map(normalizeBill),
-    transactions: asList(transactions).map(normalizeTransaction)
+    transactions: []
   }
+}
+
+async function loadAllTransactionPages(filters = {}, options = {}) {
+  const items = []
+  let page = 1
+  let totalPages = 1
+  do {
+    if (options.signal?.aborted) throw options.signal.reason || new DOMException('Aborted', 'AbortError')
+    const result = await dataService.transactions.getPage({ ...filters, page, pageSize: 100 }, options)
+    items.push(...result.items)
+    totalPages = Math.max(1, result.totalPages || 1)
+    page += 1
+  } while (page <= totalPages)
+  return items
+}
+
+function monthOf(value) {
+  return toDateOnlyString(value)?.slice(0, 7)
 }
 
 export const dataService = {
   health: () => apiClient.get('/health'),
 
+  creditCards: {
+    getAll: async options => asList(await apiClient.get('/credit-cards', options)),
+    create: card => apiClient.post('/credit-cards', card),
+    update: (id, card) => apiClient.put(`/credit-cards/${id}`, card),
+    delete: id => apiClient.delete(`/credit-cards/${id}`)
+  },
+
   transactions: {
     getAll: async (options) =>
       asList(await apiClient.get('/transactions', options)).map(normalizeTransaction),
+    getPage: async (filters = {}, options = {}) => {
+      const params = new URLSearchParams({ page: String(filters.page || 1), pageSize: String(filters.pageSize || 50) })
+      for (const key of ['month', 'type', 'categoryId', 'search']) {
+        if (filters[key]) params.set(key, filters[key])
+      }
+      for (const key of ['fromMonth', 'toMonth']) {
+        if (filters[key]) params.set(key, filters[key])
+      }
+      const result = await apiClient.get(`/transactions?${params}`, options)
+      return { ...result, items: asList(result?.items).map(normalizeTransaction) }
+    },
+    getRange: async (fromMonth, toMonth, options = {}) => {
+      return loadAllTransactionPages({ fromMonth, toMonth }, options)
+    },
+    getCategoryStats: async options => {
+      const result = await apiClient.get('/transactions/category-stats', options)
+      return result && typeof result === 'object' ? result : {}
+    },
     getById: async (id, options) =>
       normalizeTransaction(await apiClient.get(`/transactions/${id}`, options)),
     getByMonthYear: async (monthYear, options) => {
-      const transactions = await dataService.transactions.getAll(options)
-      return transactions.filter(t => String(t.date || '').startsWith(monthYear))
+      return loadAllTransactionPages({ month: monthYear }, options)
     },
     getByType: async (type, options) => {
-      const transactions = await dataService.transactions.getAll(options)
-      return transactions.filter(t => t.type === type)
+      return loadAllTransactionPages({ type: type === 'all' ? undefined : type }, options)
     },
     getByCategory: async (categoryId, options) => {
-      const transactions = await dataService.transactions.getAll(options)
-      return transactions.filter(t => t.categoryId === categoryId)
+      return loadAllTransactionPages({ categoryId }, options)
     },
     create: async transaction =>
       normalizeTransaction(
@@ -212,17 +252,16 @@ export const dataService = {
     },
     delete: id => apiClient.delete(`/categories/${id}`),
     getUsage: async (id, options) => {
-      const [transactions, budgets, goals, recurringBills] = await Promise.all([
-        dataService.transactions.getAll(options),
+      const [transactionCounts, budgets, goals, recurringBills] = await Promise.all([
+        dataService.transactions.getCategoryStats(options),
         dataService.budgets.getAll(options),
         dataService.goals.getAll(options),
         dataService.recurringBills.getAll(options)
       ])
-
       const count = list => list.filter(item => item.categoryId === id).length
 
       return {
-        transactions: count(transactions),
+        transactions: transactionCounts[id]?.count || 0,
         budgets: count(budgets),
         goals: count(goals),
         recurringBills: count(recurringBills)
@@ -239,6 +278,7 @@ export const dataService = {
       asList(await apiClient.get('/budgets', options)).map(normalizeBudget),
     getByMonthYear: async (monthYear, options) =>
       asList(await apiClient.get(`/budgets/month/${monthYear}`, options)).map(normalizeBudget),
+    copyFromMonth: (sourceMonth, targetMonth) => apiClient.post('/budgets/copy-month', { sourceMonth, targetMonth }),
     getById: async (id, options) =>
       normalizeBudget(await apiClient.get(`/budgets/${id}`, options)),
     create: budget =>
@@ -345,7 +385,7 @@ export const dataService = {
   },
 
   marketData: {
-    refreshQuotes: () => apiClient.post('/market-data/quotes/refresh', { force: true }, { timeoutMs: 120000 }),
+    refreshQuotes: () => apiClient.post('/market-data/quotes/refresh', { force: false }, { timeoutMs: 120000 }),
     getQuote: (ticker, options) => apiClient.get(`/market-data/quotes/${encodeURIComponent(ticker)}`, options),
     getPriceHistory: async (investmentId, options) =>
       asList(await apiClient.get(`/market-data/investments/${investmentId}/price-history`, options)),
@@ -368,20 +408,32 @@ export const dataService = {
     getById: async (id, options) =>
       normalizeBill(await apiClient.get(`/recurring-bills/${id}`, options)),
     getUpcoming: async (days = 15, referenceDate = new Date(), options = {}) => {
-      const { bills, transactions } = await loadBillsWithTransactions(options)
+      const { bills } = await loadBillsWithTransactions(options)
+      const startMonth = monthOf(referenceDate)
+      const endDate = new Date(referenceDate)
+      endDate.setDate(endDate.getDate() + Math.max(0, Number(days) || 0))
+      const transactions = await dataService.transactions.getRange(
+        shiftMonth(startMonth, -1), monthOf(endDate), options
+      )
       return getUpcomingOccurrences(bills, transactions, days, referenceDate)
     },
     getOccurrences: async (billId, periodStart, periodEnd, options = {}) => {
       const [bill, transactions] = await Promise.all([
         dataService.recurringBills.getById(billId, options),
-        dataService.transactions.getAll(options)
+        dataService.transactions.getRange(
+          shiftMonth(monthOf(periodStart), -1), monthOf(periodEnd), options
+        )
       ])
       return getBillOccurrences(bill, transactions, periodStart, periodEnd)
     },
     getNextOccurrence: async (billId, referenceDate = new Date(), options = {}) => {
+      const end = new Date(referenceDate)
+      end.setDate(end.getDate() + 400)
       const [bill, transactions] = await Promise.all([
         dataService.recurringBills.getById(billId, options),
-        dataService.transactions.getAll(options)
+        dataService.transactions.getRange(
+          shiftMonth(monthOf(referenceDate), -1), monthOf(end), options
+        )
       ])
       return getNextOccurrenceForBill(bill, transactions, referenceDate)
     },

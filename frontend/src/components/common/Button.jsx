@@ -1,3 +1,5 @@
+import { LoadingSuccessIcon } from './AnimatedStateIcons'
+
 export function Button({
   children,
   variant = 'primary',
@@ -23,7 +25,7 @@ export function Button({
       {...props}
     >
       {loading ? (
-        <span className="btn-spinner" aria-hidden="true">⏳</span>
+        <LoadingSuccessIcon size={18} loading />
       ) : (
         children
       )}

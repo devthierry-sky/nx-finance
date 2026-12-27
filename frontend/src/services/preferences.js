@@ -28,6 +28,7 @@ export function savePreferences(settings) {
  */
 export function applyUiPreferences(settings = readPreferences()) {
   const root = document.documentElement
+  root.dataset.theme = settings.theme === 'light' ? 'light' : 'dark'
   root.dataset.density = settings.density === 'compact' ? 'compact' : 'comfortable'
   root.dataset.fontSize = ['small', 'medium', 'large'].includes(settings.fontSize)
     ? settings.fontSize

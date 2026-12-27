@@ -2,9 +2,9 @@ import { AlertTriangle } from 'lucide-react'
 import { Button } from './Button'
 import { Card } from './Card'
 
-export function LoadingState({ label = 'Carregando dados…' }) {
+export function LoadingState({ label = 'Carregando dados…', centered = false }) {
   return (
-    <div className="state-loading" role="status" aria-live="polite">
+    <div className={`state-loading${centered ? ' state-loading-centered' : ''}`} role="status" aria-live="polite">
       <span className="state-spinner" aria-hidden="true" />
       <p>{label}</p>
     </div>

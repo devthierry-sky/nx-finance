@@ -122,11 +122,25 @@ const recurringBillSchema = z.object({
     .optional()
     .default({}),
   legacyStatusMigrated: z.boolean().optional().default(false),
+  autoCreate: z.boolean().optional().default(false),
   createdAt: timestamp,
   updatedAt: timestamp
 }).refine(data => !data.endDate || data.endDate >= data.startDate, {
   message: 'A data final não pode ser anterior à data inicial.',
   path: ['endDate']
+})
+
+const creditCardSchema = z.object({
+  id: optionalId,
+  name: z.string().trim().min(1).max(80),
+  brand: nullableText,
+  lastFour: z.string().regex(/^\d{4}$/).nullable().optional(),
+  creditLimit: nullableNumber,
+  closingDay: z.number().int().min(1).max(31),
+  dueDay: z.number().int().min(1).max(31),
+  color: nullableText,
+  createdAt: timestamp,
+  updatedAt: timestamp
 })
 
 const transactionSchema = z.object({
@@ -140,6 +154,7 @@ const transactionSchema = z.object({
   recurringBillId: nullableId,
   recurringOccurrenceDate: dateString.nullable().optional(),
   investmentId: nullableId,
+  creditCardId: nullableId,
   createdAt: timestamp,
   updatedAt: timestamp
 })
@@ -255,6 +270,7 @@ const importDataSchema = z.object({
   categories: entityList(categorySchema),
   investments: entityList(investmentSchema),
   recurringBills: entityList(recurringBillSchema),
+  creditCards: entityList(creditCardSchema),
   recurringBillOccurrences: entityList(occurrenceSchema),
   transactions: entityList(transactionSchema),
   budgets: entityList(budgetSchema),
@@ -371,6 +387,7 @@ function serializeRecurringBill(bill) {
     paidOccurrences,
     occurrenceAmounts,
     legacyStatusMigrated,
+    autoCreate,
     ...rest
   } = bill
 
@@ -378,7 +395,8 @@ function serializeRecurringBill(bill) {
     ...rest,
     amount: Number(bill.amount),
     startDate: formatDate(bill.startDate),
-    endDate: formatDate(bill.endDate)
+    endDate: formatDate(bill.endDate),
+    autoCreate
   }
 }
 
@@ -419,6 +437,7 @@ export async function exportSnapshot(actor, client = prisma) {
     orderBy: [{ recurringBillId: 'asc' }, { dueDate: 'asc' }]
   })
   const transactions = await client.transaction.findMany({ where: ownerWhere(actor), orderBy: { date: 'asc' } })
+  const creditCards = await client.creditCard.findMany({ where: ownerWhere(actor), orderBy: { createdAt: 'asc' } })
   const budgets = await client.budget.findMany({ where: ownerWhere(actor), orderBy: [{ monthYear: 'asc' }, { createdAt: 'asc' }] })
   const goals = await client.goal.findMany({ where: ownerWhere(actor), orderBy: { createdAt: 'asc' } })
   const investmentTransactions = await client.investmentTransaction.findMany({
@@ -449,6 +468,7 @@ export async function exportSnapshot(actor, client = prisma) {
     recurringBills: recurringBills.map(serializeRecurringBill),
     recurringBillOccurrences: recurringBillOccurrences.map(serializeOccurrence),
     transactions: transactions.map(serializeTransaction),
+    creditCards: creditCards.map(card => ({ ...card, creditLimit: toNumber(card.creditLimit) })),
     budgets: budgets.map(serializeBudget),
     goals: goals.map(serializeGoal),
     investmentTransactions: investmentTransactions.map(serializeInvestmentTransaction),
@@ -523,6 +543,7 @@ async function clearAll(tx, actor) {
   // Remove dados apenas do ator; históricos de benchmark são globais e mantidos.
   const investmentWhere = { investment: ownerWhere(actor) }
   const transactions = await tx.transaction.deleteMany({ where: ownerWhere(actor) })
+  const creditCards = await tx.creditCard.deleteMany({ where: ownerWhere(actor) })
   const investmentTransactions = await tx.investmentTransaction.deleteMany({ where: investmentWhere })
   const investmentIncomes = await tx.investmentIncome.deleteMany({ where: investmentWhere })
   const investmentPriceHistory = await tx.investmentPriceHistory.deleteMany({ where: investmentWhere })
@@ -537,6 +558,7 @@ async function clearAll(tx, actor) {
 
   return {
     transactions: transactions.count,
+    creditCards: creditCards.count,
     investmentTransactions: investmentTransactions.count,
     investmentIncomes: investmentIncomes.count,
     investmentPriceHistory: investmentPriceHistory.count,
@@ -579,6 +601,7 @@ export async function importSnapshot(input, options = {}) {
       categories: createCounter(),
       investments: createCounter(),
       recurringBills: createCounter(),
+      creditCards: createCounter(),
       recurringBillOccurrences: createCounter(),
       transactions: createCounter(),
       budgets: createCounter(),
@@ -595,6 +618,7 @@ export async function importSnapshot(input, options = {}) {
     const categoryTypes = new Map()
     const investmentMap = new Map()
     const recurringBillMap = new Map()
+    const creditCardMap = new Map()
     const transactionMap = new Map()
 
     for (const [index, category] of data.categories.entries()) {
@@ -756,6 +780,7 @@ export async function importSnapshot(input, options = {}) {
             startDate: toDate(bill.startDate),
             endDate: bill.endDate ? toDate(bill.endDate) : null,
             legacyStatusMigrated: bill.legacyStatusMigrated,
+            autoCreate: bill.autoCreate,
             ...(toTimestamp(bill.createdAt) ? { createdAt: toTimestamp(bill.createdAt) } : {}),
             ...(toTimestamp(bill.updatedAt) ? { updatedAt: toTimestamp(bill.updatedAt) } : {})
           }
@@ -765,6 +790,26 @@ export async function importSnapshot(input, options = {}) {
 
       recurringBillMap.set(sourceKey, existing.id)
       if (bill.id) recurringBillMap.set(bill.id, existing.id)
+    }
+
+    for (const [index, card] of data.creditCards.entries()) {
+      const sourceKey = card.id ?? `credit-card-${index}`
+      let existing = card.id ? await tx.creditCard.findUnique({ where: { id: card.id } }) : null
+      if (existing && existing.userId !== actor.userId) throw new MaintenanceError('O backup contém um ID de cartão que pertence a outra conta.', 409)
+      if (!existing) existing = await tx.creditCard.findFirst({ where: { userId: actor.userId, name: card.name, lastFour: card.lastFour ?? null } })
+      if (existing) report.creditCards.reused += 1
+      else {
+        existing = await tx.creditCard.create({ data: {
+          ...(card.id ? { id: card.id } : {}), userId: actor.userId, name: card.name,
+          brand: card.brand ?? null, lastFour: card.lastFour ?? null, creditLimit: card.creditLimit,
+          closingDay: card.closingDay, dueDay: card.dueDay, color: card.color ?? null,
+          ...(toTimestamp(card.createdAt) ? { createdAt: toTimestamp(card.createdAt) } : {}),
+          ...(toTimestamp(card.updatedAt) ? { updatedAt: toTimestamp(card.updatedAt) } : {})
+        } })
+        report.creditCards.created += 1
+      }
+      creditCardMap.set(sourceKey, existing.id)
+      if (card.id) creditCardMap.set(card.id, existing.id)
     }
 
     async function upsertOccurrence({
@@ -911,6 +956,9 @@ export async function importSnapshot(input, options = {}) {
       const investmentId = transaction.investmentId
         ? investmentMap.get(transaction.investmentId) ?? null
         : null
+      const creditCardId = transaction.creditCardId
+        ? creditCardMap.get(transaction.creditCardId) ?? null
+        : null
 
       if (transaction.categoryId && !categoryId) {
         pushWarning(warnings, `Movimentação ${transaction.description}: categoria não encontrada; ficou sem categoria.`)
@@ -979,6 +1027,7 @@ export async function importSnapshot(input, options = {}) {
           recurringBillId: finalRecurringBillId,
           recurringOccurrenceDate: finalOccurrenceDate,
           investmentId: finalInvestmentId,
+          creditCardId,
           ...(toTimestamp(transaction.createdAt) ? { createdAt: toTimestamp(transaction.createdAt) } : {}),
           ...(toTimestamp(transaction.updatedAt) ? { updatedAt: toTimestamp(transaction.updatedAt) } : {})
         }
@@ -1174,7 +1223,9 @@ export async function importSnapshot(input, options = {}) {
       }
 
       if (!existing && income.externalId) {
-        existing = await tx.investmentIncome.findUnique({ where: { externalId: income.externalId } })
+        existing = await tx.investmentIncome.findUnique({
+          where: { investmentId_externalId: { investmentId, externalId: income.externalId } }
+        })
         if (existing) {
           const parent = await tx.investment.findFirst({ where: ownerWhere(actor, { id: existing.investmentId }), select: { id: true } })
           if (!parent) throw new MaintenanceError('O backup contém um identificador de provento que pertence a outra conta.', 409)
