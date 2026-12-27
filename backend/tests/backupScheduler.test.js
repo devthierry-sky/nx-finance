@@ -5,8 +5,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { prisma } from '../src/lib/prisma.js'
 import { writeDailyBackup, runDailyBackupsForAllUsers, runAutomaticBackup, getAutomaticBackupStatus, uploadBackupToS3 } from '../src/services/backupSchedulerService.js'
-import { createDecipheriv, createHash } from 'node:crypto'
+import { createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { testActor } from './helpers.js'
+
+const originalBackupEncryptionKey = process.env.BACKUP_ENCRYPTION_KEY
+if (!/^[a-f\d]{64}$/i.test(process.env.BACKUP_ENCRYPTION_KEY || '')) {
+  process.env.BACKUP_ENCRYPTION_KEY = randomBytes(32).toString('hex')
+}
 
 const directories = []
 
@@ -44,6 +49,11 @@ function decryptBackup(payload) {
 }
 
 after(async () => {
+  if (originalBackupEncryptionKey === undefined) {
+    delete process.env.BACKUP_ENCRYPTION_KEY
+  } else {
+    process.env.BACKUP_ENCRYPTION_KEY = originalBackupEncryptionKey
+  }
   for (const directory of directories) {
     await rm(directory, { recursive: true, force: true })
   }
