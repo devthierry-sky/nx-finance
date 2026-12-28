@@ -1,7 +1,7 @@
 /* Service worker do shell do NX FINANCE.
    Não intercepta a API (outra origem) nem dados financeiros: apenas o shell
    estático do frontend, para abrir offline. */
-const CACHE = 'nx-finance-shell-v2'
+const CACHE = 'nx-finance-shell-v3'
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/nx-maskable.svg']
 
 self.addEventListener('install', event => {
@@ -9,6 +9,13 @@ self.addEventListener('install', event => {
     caches
       .open(CACHE)
       .then(cache => cache.addAll(SHELL))
+      .then(async () => {
+        const cache = await caches.open(CACHE)
+        const shell = await cache.match('/index.html')
+        const html = await shell?.text() || ''
+        const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+\.(?:js|css)(?:\?[^"]*)?)"/g)].map(match => match[1])
+        await Promise.allSettled(assets.map(asset => cache.add(asset)))
+      })
       .then(() => self.skipWaiting())
   )
 })
@@ -29,6 +36,7 @@ self.addEventListener('fetch', event => {
 
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
+  if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return
 
   // Navegação: rede primeiro, shell em cache como fallback offline.
   if (request.mode === 'navigate') {

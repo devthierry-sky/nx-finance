@@ -3,12 +3,14 @@ import { assertActor } from '../lib/scoping.js'
 import { deleteBillingForAccount } from './billingService.js'
 import { removeUserBackups } from './backupSchedulerService.js'
 import { recordAuditEvent } from './auditEventService.js'
+import { getStoredAttachmentKeys, removeStoredAttachmentFiles } from './transactionAttachmentService.js'
 
 export async function deleteAccount(actor) {
   const { userId } = assertActor(actor)
   await recordAuditEvent(userId, 'account.delete_requested')
   await deleteBillingForAccount(userId)
   await removeUserBackups(userId)
+  const attachmentKeys = await getStoredAttachmentKeys(userId)
 
   await prisma.$transaction(async tx => {
     await tx.payment.deleteMany({ where: { userId } })
@@ -22,4 +24,5 @@ export async function deleteAccount(actor) {
     await tx.category.deleteMany({ where: { userId } })
     await tx.user.delete({ where: { id: userId } })
   })
+  await removeStoredAttachmentFiles(userId, attachmentKeys)
 }

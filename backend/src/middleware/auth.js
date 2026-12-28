@@ -65,10 +65,10 @@ export async function resolveActor(req, { db = prisma, env = process.env, now = 
 export function requireCsrfProtection(req, res, next) {
   if (safeMethods.has(req.method)) return next()
   const get = name => req.get?.(name) ?? req.headers?.[name.toLowerCase()]
-  if (get('sec-fetch-site') === 'cross-site') return res.status(403).json({ error: 'Origem da requisição não autorizada.', code: 'CSRF_REJECTED' })
   let origin = get('origin')
   if (!origin && get('referer')) { try { origin = new URL(get('referer')).origin } catch {} }
-  if (!isAllowedOrigin(origin) || (!String(get('content-type') || '').toLowerCase().startsWith('application/json') && get('x-nx-csrf') !== '1')) return res.status(403).json({ error: 'Origem da requisição não autorizada.', code: 'CSRF_REJECTED' })
+  const crossSite = get('sec-fetch-site') === 'cross-site'
+  if (!isAllowedOrigin(origin) || (crossSite && !isAllowedOrigin(origin)) || (!String(get('content-type') || '').toLowerCase().startsWith('application/json') && get('x-nx-csrf') !== '1')) return res.status(403).json({ error: 'Origem da requisição não autorizada.', code: 'CSRF_REJECTED' })
   return next()
 }
 export function optionalAuth(req, res, next) {

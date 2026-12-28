@@ -230,10 +230,11 @@
 .sidebar-footer {
   margin-top: auto;
   padding-top: var(--space-6);
-  border-top: 1px solid var(--color-border-primary);
 }
 
 .sidebar-version {
+    border-top: 1px solid var(--color-border-primary);
+    padding-top: var(--space-3);
   font-size: var(--text-xs);
   color: var(--color-text-tertiary);
   text-align: center;
@@ -1372,7 +1373,7 @@
 
 .form-hint {
   margin: var(--space-2) 0 0;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   color: var(--color-text-tertiary);
   line-height: var(--line-height-relaxed);
 }
@@ -4532,7 +4533,7 @@
 
 .stat-card-hint {
   margin: var(--space-1) 0 0;
-  font-size: var(--text-xs);
+  font-size: 12px;
   color: var(--color-text-tertiary);
   white-space: nowrap;
   overflow: hidden;
@@ -4913,7 +4914,7 @@ html[data-density="compact"] .modal-content {
 }
 
 html[data-font-size="small"] {
-  --text-xs: 10px;
+  --text-xs: 12px;
   --text-sm: 12px;
   --text-base: 13px;
   --text-md: 14px;
@@ -7704,4 +7705,84 @@ button.expense-chart-legend-item:focus-visible {
   .settings-appearance-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Landing page lazy-load state */
+.landing + .state-loading {}
+
+
+.landing-loading {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: 24px;
+  background: var(--color-bg-primary);
+  color: var(--color-text-secondary);
+}
+.landing-loading-track {
+  width: min(220px, 60vw);
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-border-primary);
+}
+.landing-loading-track span {
+  display: block;
+  width: 42%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--color-nx-accent-blue), var(--color-nx-accent-cyan));
+  animation: landing-loading-progress 1.15s ease-in-out infinite;
+}
+.credit-card-invoices { margin-top: 24px; }
+.offline-status { padding: 10px 16px; color: var(--color-warning-text, #f0b44c); background: var(--color-warning-subtle, rgba(240, 180, 76, .1)); border-bottom: 1px solid var(--color-warning, #f0b44c); font-size: var(--text-sm); }
+.pwa-install-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; color: var(--color-text-secondary); background: var(--color-bg-secondary); border-bottom: 1px solid var(--color-border-primary); font-size: var(--text-sm); }
+.credit-card-invoices { display: grid; gap: 10px; margin-top: 24px; }
+.invoice-page { display: grid; gap: 20px; }
+.invoice-page-header { align-items: center; }
+.invoice-page-heading { display: flex; align-items: center; gap: 14px; }
+.invoice-page-heading .page-title, .invoice-page-heading .form-hint { margin: 0; }
+.invoice-page-icon { display: grid; place-items: center; width: 48px; height: 48px; color: var(--color-brand-primary); background: var(--color-brand-subtle, rgba(31, 111, 235, .12)); border-radius: 14px; }
+.invoice-page-card { padding: 18px; }
+.invoice-status-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--color-border-primary); }
+.invoice-status-tab { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; color: var(--color-text-secondary); background: transparent; border: 1px solid transparent; border-radius: 10px; cursor: pointer; }
+.invoice-status-tab.active { color: var(--color-brand-primary); background: var(--color-brand-subtle, rgba(31, 111, 235, .12)); border-color: var(--color-brand-primary); }
+.invoice-status-tab span { min-width: 21px; padding: 1px 5px; background: var(--color-bg-tertiary); border-radius: 20px; font-size: 12px; text-align: center; }
+.invoice-period-filter { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.invoice-period-filter label { display: grid; gap: 5px; color: var(--color-text-secondary); font-size: var(--text-sm); }
+.invoice-period-filter .form-input { min-width: 155px; }
+.credit-card-invoices h4, .credit-card-invoices p { margin: 0; }
+.credit-card-invoice-row { align-items: flex-start; gap: 14px; }
+.credit-card-invoice-summary { display: grid; gap: 6px; min-width: 0; }
+.credit-card-invoice-summary small { color: var(--color-text-secondary); }
+.credit-card-invoice-summary details { display: grid; gap: 5px; }
+.credit-card-invoice-transaction { display: block; padding: 3px 0; }
+.credit-card-invoice-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.transaction-attachments-list { display: grid; gap: 8px; margin-top: 18px; }
+.transaction-attachment-row, .transaction-attachment-row > span { display: flex; align-items: center; gap: 10px; }
+.transaction-attachment-row { justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--color-border-primary); }
+.transaction-attachment-row > span { min-width: 0; }
+.transaction-attachment-row > span > span { display: grid; min-width: 0; }
+.transaction-attachment-row strong { overflow-wrap: anywhere; }
+.transaction-attachment-row small { color: var(--color-text-secondary); }
+@media (max-width: 600px) { .pwa-install-status { align-items: flex-start; } .credit-card-invoice-row { flex-direction: column; } }
+.credit-card-invoices h4 { margin: 0 0 8px; }
+.credit-card-invoices > .form-hint { margin: 0 0 12px; }
+.credit-card-invoice-row { align-items: flex-start; }
+.credit-card-invoice-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.credit-card-invoice-summary { display: grid; gap: 5px; min-width: 0; }
+.credit-card-invoice-summary small { color: var(--color-text-secondary); }
+.credit-card-invoice-summary details { margin-top: 4px; }
+.credit-card-invoice-summary summary { cursor: pointer; color: var(--color-brand-primary); font-size: var(--text-sm); }
+.credit-card-invoice-transaction { display: block; margin-top: 4px; }
+.landing-loading p { margin: 0; font-size: var(--text-sm); }
+@keyframes landing-loading-progress {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(260%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-loading-track span { animation-duration: 3s; }
 }

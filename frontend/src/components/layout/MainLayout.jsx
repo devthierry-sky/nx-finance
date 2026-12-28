@@ -1,7 +1,7 @@
 ﻿import { useEffect, useRef, useState } from 'react'
-import { Bell, X } from 'lucide-react'
+import { Bell, X, Download } from 'lucide-react'
 import { Sidebar } from './Sidebar'
-import { CommandPalette, HelpModal, MenuCloseIcon } from '../common'
+import { Button, CommandPalette, HelpModal, MenuCloseIcon } from '../common'
 import { useValueVisibility } from '../../context/valueVisibility'
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts'
 import '../../App.css'
@@ -15,10 +15,13 @@ const PAGE_LABELS = {
   categories: 'Categorias',
   'recurring-bills': 'Contas recorrentes',
   'future-bills': 'Contas futuras',
+  'credit-card-invoices': 'Faturas',
   settings: 'Configurações'
 }
 
 export function MainLayout({ children, activePage, onNavigate }) {
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine)
+  const [installPrompt, setInstallPrompt] = useState(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [commandOpen, setCommandOpen] = useState(false)
@@ -29,6 +32,33 @@ export function MainLayout({ children, activePage, onNavigate }) {
   const commandOpenerRef = useRef(null)
   const wasMobileSidebarOpenRef = useRef(false)
   const { hideValues, toggleHideValues } = useValueVisibility()
+
+  useEffect(() => {
+    const updateNetwork = () => setIsOnline(navigator.onLine)
+    window.addEventListener('online', updateNetwork)
+    window.addEventListener('offline', updateNetwork)
+    return () => {
+      window.removeEventListener('online', updateNetwork)
+      window.removeEventListener('offline', updateNetwork)
+    }
+  }, [])
+
+  useEffect(() => {
+    const captureInstall = event => { event.preventDefault(); setInstallPrompt(event) }
+    const installed = () => setInstallPrompt(null)
+    window.addEventListener('beforeinstallprompt', captureInstall)
+    window.addEventListener('appinstalled', installed)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', captureInstall)
+      window.removeEventListener('appinstalled', installed)
+    }
+  }, [])
+
+  const installApp = async () => {
+    if (!installPrompt) return
+    await installPrompt.prompt()
+    setInstallPrompt(null)
+  }
 
   // Close mobile sidebar on resize to desktop
   useEffect(() => {
@@ -181,6 +211,8 @@ export function MainLayout({ children, activePage, onNavigate }) {
             </div>
           </div>
         </header>
+        {!isOnline && <div className="offline-status" role="status" aria-live="polite">Sem conexão. Os dados financeiros precisam de internet e não foram guardados offline.</div>}
+        {installPrompt && <div className="pwa-install-status"><span>Instale o NX FINANCE para abrir o app pela tela inicial.</span><Button variant="secondary" size="sm" onClick={installApp}><Download size={15} aria-hidden="true" /> Instalar</Button></div>}
         <main className="main-content" id="main-content" tabIndex="-1">
           {children}
         </main>

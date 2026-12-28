@@ -1,6 +1,8 @@
 ﻿
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { User } from 'lucide-react'
+import { getProfileAvatar, resizeAvatarFile, setProfileAvatar } from '../../utils/profileAvatar.js'
 import {
   buildBackup,
   clearLegacyData,
@@ -14,6 +16,7 @@ import {
 } from '../../services/backupService'
 import { readPreferences, savePreferences, applyUiPreferences } from '../../services/preferences'
 import { apiClient } from '../../services/api/apiClient.js'
+import CreditCardInvoices from '../../components/settings/CreditCardInvoices'
 import { useSession } from '../../context/sessionState.js'
 import {
   Button,
@@ -60,6 +63,81 @@ function EntityCounts({ counts }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+function ProfileAvatarField({ userId, onSaved, onError }) {
+  const fileInputRef = useRef(null)
+  const [avatarUrl, setAvatarUrl] = useState(() => getProfileAvatar(userId))
+  const [busy, setBusy] = useState(false)
+
+  const handleFileChange = async event => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      onError('Selecione um arquivo de imagem válido.')
+      return
+    }
+    setBusy(true)
+    try {
+      const dataUrl = await resizeAvatarFile(file, 256)
+      setProfileAvatar(userId, dataUrl)
+      setAvatarUrl(dataUrl)
+      onSaved()
+    } catch (error) {
+      onError(error.message || 'Não foi possível atualizar a foto.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleRemove = () => {
+    setProfileAvatar(userId, '')
+    setAvatarUrl('')
+    onSaved()
+  }
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+      <div
+        style={{
+          width: 64,
+          height: 64,
+          borderRadius: '50%',
+          border: '1px solid var(--color-border-subtle, rgba(255,255,255,0.12))',
+          background: 'var(--color-bg-tertiary, rgba(255,255,255,0.06))',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+          flexShrink: 0
+        }}
+      >
+        {avatarUrl ? (
+          <img src={avatarUrl} alt="Foto do perfil" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        ) : (
+          <User size={28} strokeWidth={1.75} />
+        )}
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          onChange={handleFileChange}
+          style={{ display: 'none' }}
+        />
+        <Button variant="secondary" loading={busy} onClick={() => fileInputRef.current?.click()}>
+          {avatarUrl ? 'Trocar foto' : 'Escolher foto'}
+        </Button>
+        {avatarUrl && (
+          <Button variant="ghost" onClick={handleRemove}>
+            Remover foto
+          </Button>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -170,6 +248,7 @@ function Settings() {
   const [accountSessions, setAccountSessions] = useState([])
   const [auditEvents, setAuditEvents] = useState([])
   const [creditCards, setCreditCards] = useState([])
+  const [creditCardInvoices, setCreditCardInvoices] = useState([])
   const [cardDraft, setCardDraft] = useState({ name: '', brand: '', lastFour: '', creditLimit: '', closingDay: '1', dueDay: '10' })
   const [accountToolsLoading, setAccountToolsLoading] = useState(true)
   const [savingCard, setSavingCard] = useState(false)
@@ -214,10 +293,16 @@ function Settings() {
 
   const reloadAccountTools = useCallback(async () => {
     try {
-      const [sessions, cards, events] = await Promise.all([apiClient.get('/auth/sessions'), apiClient.get('/credit-cards'), apiClient.get('/audit-events')])
+      const [sessions, cards, events, invoices] = await Promise.all([
+        apiClient.get('/auth/sessions'),
+        apiClient.get('/credit-cards'),
+        apiClient.get('/audit-events'),
+        apiClient.get('/credit-cards/invoices')
+      ])
       setAccountSessions(Array.isArray(sessions) ? sessions : [])
       setCreditCards(Array.isArray(cards) ? cards : [])
       setAuditEvents(Array.isArray(events) ? events : [])
+      setCreditCardInvoices(Array.isArray(invoices) ? invoices : [])
     } catch (error) {
       notify(error?.message || 'Não foi possível carregar cartões e sessões.', { tone: 'error' })
     } finally { setAccountToolsLoading(false) }
@@ -239,6 +324,7 @@ function Settings() {
         closingDay: Number(cardDraft.closingDay), dueDay: Number(cardDraft.dueDay)
       })
       setCreditCards(current => [...current, card])
+      void reloadAccountTools()
       setCardDraft({ name: '', brand: '', lastFour: '', creditLimit: '', closingDay: '1', dueDay: '10' })
       notify('Cartão cadastrado.')
     } catch (error) { notify(error?.message || 'Não foi possível cadastrar o cartão.', { tone: 'error' }) }
@@ -252,12 +338,36 @@ function Settings() {
     } catch (error) { notify(error?.message || 'Não foi possível remover o cartão.', { tone: 'error' }) }
   }
 
+  const toggleInvoicePaid = async invoice => {
+    const paid = invoice.status !== 'paid'
+    try {
+      await apiClient.patch(`/credit-cards/invoices/${invoice.creditCardId}/${invoice.periodEnd}/payment`, { paid })
+      const [invoices, events] = await Promise.all([apiClient.get('/credit-cards/invoices'), apiClient.get('/audit-events')])
+      setCreditCardInvoices(Array.isArray(invoices) ? invoices : [])
+      setAuditEvents(Array.isArray(events) ? events : [])
+      notify(paid ? 'Fatura marcada como paga.' : 'Fatura voltou para pendente.')
+    } catch (error) { notify(error?.message || 'Não foi possível atualizar a fatura.', { tone: 'error' }) }
+  }
+
   const revokeAccountSession = async id => {
     try {
       await apiClient.delete(`/auth/sessions/${id}`)
       setAccountSessions(current => current.filter(session => session.id !== id))
       notify('Sessão encerrada.')
     } catch (error) { notify(error?.message || 'Não foi possível encerrar a sessão.', { tone: 'error' }) }
+  }
+
+  const revokeAllAccountSessions = async () => {
+    const confirmed = await confirm({
+      title: 'Sair de todas as sessões?',
+      message: 'Sua sessão neste dispositivo também será encerrada. Você precisará entrar novamente.',
+      confirmLabel: 'Sair de todas'
+    })
+    if (!confirmed) return
+    try {
+      await apiClient.delete('/auth/sessions')
+      await logout()
+    } catch (error) { notify(error?.message || 'Não foi possível encerrar as sessões.', { tone: 'error' }) }
   }
 
   useEffect(() => {
@@ -546,6 +656,10 @@ function Settings() {
           <div className="card-header"><h3 className="card-title">Conta e plano</h3></div>
           <CardContent>
             {user?.email && <p style={{ marginTop: 0 }}>E-mail: <strong>{user.email}</strong></p>}
+            <div style={{ marginBottom: 16 }}>
+              <p className="form-hint" style={{ marginTop: 0, marginBottom: 8 }}>Foto de perfil (exibida no menu lateral):</p>
+              <ProfileAvatarField userId={user?.id} onSaved={() => toast.success('Foto de perfil atualizada.')} onError={msg => toast.error(msg)} />
+            </div>
             {user?.email && user.emailVerificationRequired && !user.emailVerified && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '16px' }}>
                 <p className="form-hint" style={{ margin: 0 }}>Confirme seu e-mail para proteger a conta e contratar um plano.</p>
@@ -596,15 +710,16 @@ function Settings() {
                 </div>)}
               </div>
             )}
+            <CreditCardInvoices invoices={creditCardInvoices} loading={accountToolsLoading} onTogglePaid={toggleInvoicePaid} />
           </CardContent>
         </Card>
       </section>
 
       <section className="section" id="settings-sessions">
         <Card className="settings-card">
-          <div className="card-header"><h3 className="card-title">Sessões ativas</h3></div>
+          <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}><h3 className="card-title">Sessões ativas</h3><Button variant="danger" size="sm" onClick={revokeAllAccountSessions} disabled={accountToolsLoading || accountSessions.length === 0}>Sair de todas</Button></div>
           <CardContent>
-            <p className="form-hint" style={{ marginTop: 0 }}>Veja onde sua conta está conectada e encerre o acesso em dispositivos que você não reconhece. Para sair deste dispositivo, use o botão “Sair”.</p>
+            <p className="form-hint" style={{ marginTop: 0 }}>Veja onde sua conta está conectada e encerre sessões individualmente ou em todos os dispositivos.</p>
             {accountToolsLoading ? <p className="form-hint">Carregando…</p> : accountSessions.map(session => <div key={session.id} className="settings-list-row">
               <span className="session-description"><strong>{session.id === currentSession?.id ? 'Este dispositivo' : 'Sessão ativa'}</strong><small>Criada em {new Date(session.createdAt).toLocaleString('pt-BR')} · expira em {new Date(session.expiresAt).toLocaleDateString('pt-BR')}</small></span>
               {session.id !== currentSession?.id && <Button variant="ghost" size="sm" onClick={() => revokeAccountSession(session.id)}>Encerrar</Button>}
@@ -619,7 +734,7 @@ function Settings() {
           <div className="card-header"><h3 className="card-title">Histórico de segurança</h3></div>
           <CardContent>
             <p className="form-hint" style={{ marginTop: 0 }}>Entradas recentes de login, importação e exportação de dados, redefinição e exclusão da conta.</p>
-            {accountToolsLoading ? <p className="form-hint">Carregando…</p> : auditEvents.length ? auditEvents.map(event => <div key={event.id} className="settings-list-row"><span><strong>{({ 'auth.password_login': 'Login com senha', 'data.export': 'Exportação de dados', 'data.import': 'Importação de dados', 'data.reset': 'Dados redefinidos', 'account.delete_requested': 'Exclusão da conta solicitada' })[event.action] || event.action}</strong><small>{new Date(event.createdAt).toLocaleString('pt-BR')}</small></span></div>) : <p className="form-hint">Nenhum evento registrado ainda.</p>}
+            {accountToolsLoading ? <p className="form-hint">Carregando…</p> : auditEvents.length ? auditEvents.map(event => <div key={event.id} className="settings-list-row"><span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, width: '100%', flexWrap: 'wrap' }}><strong>{({ 'auth.password_login': 'Login com senha', 'auth.sessions_revoked_all': 'Todas as sessões encerradas', 'auth.registered': 'Conta criada', 'auth.oidc_login': 'Login com Google', 'auth.totp_enabled': 'Verificação em duas etapas ativada', 'auth.totp_disabled': 'Verificação em duas etapas desativada', 'transaction.created': 'Movimentação criada', 'transaction.updated': 'Movimentação editada', 'transaction.deleted': 'Movimentação excluída', 'category.created': 'Categoria criada', 'category.updated': 'Categoria editada', 'category.deleted': 'Categoria excluída', 'budget.created': 'Orçamento criado', 'budget.updated': 'Orçamento editado', 'budget.deleted': 'Orçamento excluído', 'goal.created': 'Meta criada', 'goal.updated': 'Meta editada', 'goal.deleted': 'Meta excluída', 'recurring_bill.created': 'Conta recorrente criada', 'recurring_bill.updated': 'Conta recorrente editada', 'recurring_bill.deleted': 'Conta recorrente excluída', 'credit_card.created': 'Cartão criado', 'credit_card.updated': 'Cartão editado', 'credit_card.deleted': 'Cartão excluído', 'credit_card_invoice.paid': 'Fatura paga', 'credit_card_invoice.reopened': 'Fatura voltou para pendente', 'investment.created': 'Investimento criado', 'investment.updated': 'Investimento editado', 'investment.deleted': 'Investimento excluído', 'investment_income.created': 'Provento criado', 'investment_income.updated': 'Provento editado', 'investment_income.deleted': 'Provento excluído', 'investment_transaction.created': 'Operação de investimento criada', 'investment_transaction.updated': 'Operação de investimento editada', 'investment_transaction.deleted': 'Operação de investimento excluída', 'investment_allocation.updated': 'Alocação de investimentos atualizada', 'recurring_bill.occurrence_paid': 'Conta recorrente marcada como paga', 'recurring_bill.occurrence_unpaid': 'Conta recorrente marcada como pendente', 'recurring_bill.occurrence_amount_updated': 'Valor de ocorrência atualizado', 'data.export': 'Exportação de dados', 'data.import': 'Importação de dados', 'data.reset': 'Dados redefinidos', 'account.delete_requested': 'Exclusão da conta solicitada' })[event.action] || event.action}</strong><small>{new Date(event.createdAt).toLocaleString('pt-BR')}</small></span></div>) : <p className="form-hint">Nenhum evento registrado ainda.</p>}
           </CardContent>
         </Card>
       </section>
@@ -803,7 +918,7 @@ function Settings() {
                 <p style={{ color: 'var(--color-danger)', marginBottom: '4px', fontWeight: 600 }}>
                   Apagar todos os dados
                 </p>
-                <p style={{ color: 'var(--color-text-secondary)', fontSize: '14px' }}>
+                <p className="form-hint" style={{ marginTop: 0 }}>
                   Apaga suas movimentações, orçamentos, metas, investimentos, categorias e contas. Sua conta permanece ativa. Esta ação não pode ser desfeita.
                 </p>
               </div>

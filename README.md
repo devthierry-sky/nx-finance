@@ -50,7 +50,12 @@ O PostgreSQL é a fonte autoritativa dos dados financeiros. Cada usuário tem se
 - Cadastro e gerenciamento de receitas, despesas e investimentos.
 - Pesquisa por descrição, observações e categoria; filtros por tipo, categoria, período e valor; ordenação.
 - Parcelamento mensal com datas geradas até o fim do período.
-- Exportação de relatórios em Excel (indicadores, tabela, resumo por categoria e gráficos nativos).
+- Comprovantes privados em JPEG, PNG, WebP ou PDF, até 8 MB por arquivo; exclusões de movimentação removem os arquivos associados.
+- Exportação de relatórios em PDF e Excel (indicadores, tabela, resumo por categoria e gráficos nativos).
+
+### Cartões e faturas
+- Ciclos agrupados pelo fechamento de cada cartão, com lista de compras, vencimento e estado aberta/fechada/paga.
+- Pagamentos de fatura persistidos no servidor, incluídos nos backups JSON e exportação individual da fatura em PDF.
 
 ### Contas recorrentes e despesas futuras
 - Frequências variadas, valores fixos ou variáveis por ocorrência e controle de pagamento (pagar/desmarcar sem duplicar).
@@ -78,10 +83,12 @@ O PostgreSQL é a fonte autoritativa dos dados financeiros. Cada usuário tem se
 
 ### Backup, importação e configurações
 - Exportar, importar (mesclagem idempotente), restaurar com confirmação digitada e reset explícito — tudo no servidor, auditado por usuário.
-- Preferências de interface (limite mensal padrão, ocultar valores) persistidas no servidor.
+- Ensaio opcional de restauração em banco isolado `_test`; os anexos continuam armazenados à parte em disco local e não entram no JSON nem no espelhamento S3/R2 atual.
+- Preferências de interface (limite mensal padrão, tema claro/escuro, densidade, fonte e ocultação de valores) persistidas no servidor.
 
 ### Recursos adicionais
 - Landing page pública, páginas legais e lista de espera.
+- PWA instalável com cache do shell estático; dados financeiros e sincronização offline exigem conexão.
 - Atalhos de teclado, estados vazios, confirmações e feedbacks, interface responsiva.
 
 ## Tecnologias

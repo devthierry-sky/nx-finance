@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
+import { getStoredAttachmentKeys, removeStoredAttachmentFiles } from './transactionAttachmentService.js'
 import { formatDateOnly } from '../lib/dates.js'
 import { assertActor, ownerWhere } from '../lib/scoping.js'
 
@@ -264,6 +265,17 @@ const investmentAllocationTargetSchema = z.object({
   updatedAt: timestamp
 })
 
+const creditCardInvoiceSchema = z.object({
+  id: optionalId,
+  creditCardId: z.string().trim().min(1).max(100),
+  periodStart: dateString,
+  periodEnd: dateString,
+  dueDate: dateString,
+  paidAt: timestamp.nullable().optional(),
+  createdAt: timestamp,
+  updatedAt: timestamp
+})
+
 const entityList = schema => z.array(schema).max(MAX_RECORDS_PER_ENTITY).optional().default([])
 
 const importDataSchema = z.object({
@@ -271,6 +283,7 @@ const importDataSchema = z.object({
   investments: entityList(investmentSchema),
   recurringBills: entityList(recurringBillSchema),
   creditCards: entityList(creditCardSchema),
+  creditCardInvoices: entityList(creditCardInvoiceSchema),
   recurringBillOccurrences: entityList(occurrenceSchema),
   transactions: entityList(transactionSchema),
   budgets: entityList(budgetSchema),
@@ -305,6 +318,7 @@ export function validateImportPayload(body) {
 
   const parsed = result.data
   const entities = [
+    'creditCardInvoices',
     'categories',
     'investments',
     'recurringBills',
@@ -438,6 +452,7 @@ export async function exportSnapshot(actor, client = prisma) {
   })
   const transactions = await client.transaction.findMany({ where: ownerWhere(actor), orderBy: { date: 'asc' } })
   const creditCards = await client.creditCard.findMany({ where: ownerWhere(actor), orderBy: { createdAt: 'asc' } })
+  const creditCardInvoices = await client.creditCardInvoice.findMany({ where: ownerWhere(actor), orderBy: [{ periodEnd: 'asc' }, { createdAt: 'asc' }] })
   const budgets = await client.budget.findMany({ where: ownerWhere(actor), orderBy: [{ monthYear: 'asc' }, { createdAt: 'asc' }] })
   const goals = await client.goal.findMany({ where: ownerWhere(actor), orderBy: { createdAt: 'asc' } })
   const investmentTransactions = await client.investmentTransaction.findMany({
@@ -469,6 +484,7 @@ export async function exportSnapshot(actor, client = prisma) {
     recurringBillOccurrences: recurringBillOccurrences.map(serializeOccurrence),
     transactions: transactions.map(serializeTransaction),
     creditCards: creditCards.map(card => ({ ...card, creditLimit: toNumber(card.creditLimit) })),
+    creditCardInvoices: creditCardInvoices.map(invoice => ({ ...invoice, periodStart: formatDate(invoice.periodStart), periodEnd: formatDate(invoice.periodEnd), dueDate: formatDate(invoice.dueDate), paidAt: invoice.paidAt?.toISOString() ?? null })),
     budgets: budgets.map(serializeBudget),
     goals: goals.map(serializeGoal),
     investmentTransactions: investmentTransactions.map(serializeInvestmentTransaction),
@@ -542,6 +558,7 @@ function serializeOccurrence(occurrence) {
 async function clearAll(tx, actor) {
   // Remove dados apenas do ator; históricos de benchmark são globais e mantidos.
   const investmentWhere = { investment: ownerWhere(actor) }
+  const creditCardInvoices = await tx.creditCardInvoice.deleteMany({ where: ownerWhere(actor) })
   const transactions = await tx.transaction.deleteMany({ where: ownerWhere(actor) })
   const creditCards = await tx.creditCard.deleteMany({ where: ownerWhere(actor) })
   const investmentTransactions = await tx.investmentTransaction.deleteMany({ where: investmentWhere })
@@ -559,6 +576,7 @@ async function clearAll(tx, actor) {
   return {
     transactions: transactions.count,
     creditCards: creditCards.count,
+    creditCardInvoices: creditCardInvoices.count,
     investmentTransactions: investmentTransactions.count,
     investmentIncomes: investmentIncomes.count,
     investmentPriceHistory: investmentPriceHistory.count,
@@ -592,6 +610,10 @@ export async function importSnapshot(input, options = {}) {
     )
   }
 
+  const attachmentKeys = mode === 'replace' && !options.client
+    ? await getStoredAttachmentKeys(actor.userId)
+    : []
+
   const run = async tx => {
     const cleared = mode === 'replace' ? await clearAll(tx, actor) : null
     const warnings = []
@@ -602,6 +624,7 @@ export async function importSnapshot(input, options = {}) {
       investments: createCounter(),
       recurringBills: createCounter(),
       creditCards: createCounter(),
+      creditCardInvoices: createCounter(),
       recurringBillOccurrences: createCounter(),
       transactions: createCounter(),
       budgets: createCounter(),
@@ -1063,6 +1086,35 @@ export async function importSnapshot(input, options = {}) {
       }
     }
 
+    for (const invoice of data.creditCardInvoices) {
+      const creditCardId = creditCardMap.get(invoice.creditCardId)
+      if (!creditCardId) {
+        report.creditCardInvoices.skipped += 1
+        pushWarning(warnings, `Fatura de ${invoice.periodEnd}: cartão não encontrado no backup.`)
+        continue
+      }
+      const where = { creditCardId_periodEnd: { creditCardId, periodEnd: toDate(invoice.periodEnd) } }
+      const existing = await tx.creditCardInvoice.findUnique({ where })
+      if (existing) {
+        if (invoice.paidAt && !existing.paidAt) {
+          await tx.creditCardInvoice.update({ where: { id: existing.id }, data: { paidAt: toTimestamp(invoice.paidAt) } })
+        }
+        report.creditCardInvoices.reused += 1
+      } else {
+        await tx.creditCardInvoice.create({ data: {
+          userId: actor.userId,
+          creditCardId,
+          periodStart: toDate(invoice.periodStart),
+          periodEnd: toDate(invoice.periodEnd),
+          dueDate: toDate(invoice.dueDate),
+          paidAt: toTimestamp(invoice.paidAt),
+          ...(toTimestamp(invoice.createdAt) ? { createdAt: toTimestamp(invoice.createdAt) } : {}),
+          ...(toTimestamp(invoice.updatedAt) ? { updatedAt: toTimestamp(invoice.updatedAt) } : {})
+        } })
+        report.creditCardInvoices.created += 1
+      }
+    }
+
     for (const budget of data.budgets) {
       let categoryId = budget.categoryId
         ? categoryMap.get(budget.categoryId) ?? null
@@ -1340,6 +1392,8 @@ export async function importSnapshot(input, options = {}) {
       'categories',
       'investments',
       'recurringBills',
+      'creditCards',
+      'creditCardInvoices',
       'recurringBillOccurrences',
       'transactions',
       'budgets',
@@ -1365,13 +1419,18 @@ export async function importSnapshot(input, options = {}) {
 
   // Testes de replace/reset podem passar uma transação externa que será
   // revertida ao final, sem tocar no banco real de forma persistente.
-  return options.client
-    ? run(options.client)
-    : prisma.$transaction(run, { timeout: 60000, maxWait: 10000 })
+  const report = options.client
+    ? await run(options.client)
+    : await prisma.$transaction(run, { timeout: 60000, maxWait: 10000 })
+  if (!options.client && attachmentKeys.length) await removeStoredAttachmentFiles(actor.userId, attachmentKeys)
+  return report
 }
 
 export async function resetAllData(options = {}) {
   const actor = assertActor(options.actor)
   if (options.client) return clearAll(options.client, actor)
-  return prisma.$transaction(async tx => clearAll(tx, actor), { timeout: 30000 })
+  const attachmentKeys = await getStoredAttachmentKeys(actor.userId)
+  const result = await prisma.$transaction(async tx => clearAll(tx, actor), { timeout: 30000 })
+  if (attachmentKeys.length) await removeStoredAttachmentFiles(actor.userId, attachmentKeys)
+  return result
 }

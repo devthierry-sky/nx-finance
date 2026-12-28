@@ -1,19 +1,24 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowUpDown,
   BarChart3,
   CalendarClock,
+  CreditCard,
   FileText,
   LayoutDashboard,
+  LogOut,
   Search,
   Settings,
   Tags,
   Target,
   TrendingUp,
+  User,
   X
 } from 'lucide-react'
 import { Tooltip } from '../../components/common/Tooltip'
 import { NxBrandLogo } from '../../components/common/NxBrandLogo'
+import { useSession } from '../../context/sessionState.js'
+import { AVATAR_UPDATED_EVENT, getProfileAvatar } from '../../utils/profileAvatar.js'
 import '../../App.css'
 
 const menuItems = [
@@ -25,6 +30,7 @@ const menuItems = [
   { id: 'categories', label: 'Categorias', icon: 'Tags' },
   { id: 'recurring-bills', label: 'Contas recorrentes', icon: 'CalendarClock' },
   { id: 'future-bills', label: 'Contas futuras', icon: 'BarChart3' },
+  { id: 'credit-card-invoices', label: 'Faturas', icon: 'CreditCard' },
   { id: 'settings', label: 'Configurações', icon: 'Settings' }
 ]
 
@@ -36,11 +42,21 @@ const iconComponents = {
   TrendingUp,
   Tags,
   CalendarClock,
+  CreditCard,
   BarChart3,
   Settings,
 }
 
 export function Sidebar({ activePage, onNavigate, collapsed = false, mobileOpen = false, onMobileClose, onOpenSearch }) {
+  const { session, logout } = useSession()
+  const userId = session?.user?.id
+  const [avatarUrl, setAvatarUrl] = useState(() => getProfileAvatar(userId))
+
+  useEffect(() => {
+    const syncAvatar = () => setAvatarUrl(getProfileAvatar(userId))
+    globalThis.addEventListener(AVATAR_UPDATED_EVENT, syncAvatar)
+    return () => globalThis.removeEventListener(AVATAR_UPDATED_EVENT, syncAvatar)
+  }, [userId])
   useEffect(() => {
     if (mobileOpen) {
       document.querySelector('.sidebar.mobile-open button.sidebar-mobile-close')?.focus()
@@ -146,6 +162,69 @@ export function Sidebar({ activePage, onNavigate, collapsed = false, mobileOpen 
       </nav>
 
       <div className="sidebar-footer">
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: collapsed ? 'center' : 'space-between',
+            gap: 8,
+            paddingBottom: collapsed ? 0 : 12
+          }}
+        >
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate?.('settings')
+                onMobileClose?.()
+              }}
+              aria-label="Ir para Configurações"
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: '50%',
+                border: '1px solid var(--color-border-subtle, rgba(255,255,255,0.12))',
+                background: 'var(--color-bg-tertiary, rgba(255,255,255,0.06))',
+                color: 'inherit',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                overflow: 'hidden',
+                padding: 0,
+                cursor: 'pointer',
+                flexShrink: 0
+              }}
+            >
+              {avatarUrl ? (
+                <img src={avatarUrl} alt="Foto do perfil" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              ) : (
+                <User size={18} strokeWidth={2} />
+              )}
+            </button>
+          )}
+          <Tooltip content="Sair da conta" position="right">
+            <button
+              type="button"
+              onClick={logout}
+              aria-label="Sair da conta"
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                border: '1px solid var(--color-border-subtle, rgba(255,255,255,0.12))',
+                background: 'transparent',
+                color: 'inherit',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                flexShrink: 0
+              }}
+            >
+              <LogOut size={18} strokeWidth={2} />
+            </button>
+          </Tooltip>
+        </div>
         {!collapsed && (
           <div className="sidebar-version">
             <span>v1.0.0</span>

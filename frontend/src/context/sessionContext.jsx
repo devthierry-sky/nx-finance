@@ -45,7 +45,11 @@ export function SessionProvider({ children, onLogin, onLogout }) {
       requested && !requested.startsWith('/onboarding') && requested.startsWith('/') && !requested.startsWith('//') && !requested.includes('\\')
         ? requested
         : '/app'
-    const base = (import.meta.env?.VITE_API_URL || 'http://localhost:3001/api').replace(/\/+$/, '')
+    const defaultBase =
+      typeof window !== 'undefined' && window.location?.hostname === '127.0.0.1'
+        ? 'http://127.0.0.1:3001/api'
+        : 'http://localhost:3001/api'
+    const base = (import.meta.env?.VITE_API_URL || defaultBase).replace(/\/+$/, '')
     window.location.href = `${base}/auth/login?returnTo=${encodeURIComponent(returnTo)}`
   }
 

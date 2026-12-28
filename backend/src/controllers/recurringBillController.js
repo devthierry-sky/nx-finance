@@ -1,6 +1,7 @@
 import { logger } from '../lib/logger.js'
 import { z } from 'zod'
 import * as recurringBillService from '../services/recurringBillService.js'
+import { recordAuditEvent } from '../services/auditEventService.js'
 
 const dateSchema = z.string().regex(
   /^\d{4}-\d{2}-\d{2}$/,
@@ -141,6 +142,7 @@ export async function create(req, res) {
 
   try {
     const bill = await recurringBillService.createRecurringBill(req.auth, data)
+    await recordAuditEvent(req.auth.userId, 'recurring_bill.created', { recurringBillId: bill.id })
     return res.status(201).json(bill)
   } catch (error) {
     return handleError(error, res, 'Erro ao criar conta recorrente.')
@@ -157,6 +159,7 @@ export async function update(req, res) {
       req.params.id,
       data
     )
+    await recordAuditEvent(req.auth.userId, 'recurring_bill.updated', { recurringBillId: bill.id })
 
     return res.status(200).json(bill)
   } catch (error) {
@@ -167,6 +170,7 @@ export async function update(req, res) {
 export async function remove(req, res) {
   try {
     const result = await recurringBillService.deleteRecurringBill(req.auth, req.params.id)
+    await recordAuditEvent(req.auth.userId, 'recurring_bill.deleted', { recurringBillId: req.params.id })
     return res.status(200).json(result)
   } catch (error) {
     return handleError(error, res, 'Erro ao excluir conta recorrente.')
@@ -186,6 +190,7 @@ export async function markPaid(req, res) {
       req.params.id,
       date.data
     )
+    await recordAuditEvent(req.auth.userId, 'recurring_bill.occurrence_paid', { recurringBillId: req.params.id, date: date.data })
 
     return res.status(200).json(result)
   } catch (error) {
@@ -206,6 +211,7 @@ export async function markUnpaid(req, res) {
       req.params.id,
       date.data
     )
+    await recordAuditEvent(req.auth.userId, 'recurring_bill.occurrence_unpaid', { recurringBillId: req.params.id, date: date.data })
 
     return res.status(200).json(result)
   } catch (error) {
@@ -235,6 +241,7 @@ export async function updateOccurrenceAmount(req, res) {
       date.data,
       amount.data
     )
+    await recordAuditEvent(req.auth.userId, 'recurring_bill.occurrence_amount_updated', { recurringBillId: req.params.id, date: date.data })
 
     return res.status(200).json(result)
   } catch (error) {

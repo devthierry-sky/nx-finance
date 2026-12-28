@@ -1,6 +1,7 @@
 import { logger } from '../lib/logger.js'
 import { z } from 'zod'
 import * as goalService from '../services/goalService.js'
+import { recordAuditEvent } from '../services/auditEventService.js'
 
 const dateSchema = z.string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'A data deve estar no formato YYYY-MM-DD.')
@@ -82,6 +83,7 @@ export async function create(req, res) {
 
   try {
     const goal = await goalService.createGoal(req.auth, result.data)
+    await recordAuditEvent(req.auth.userId, 'goal.created', { goalId: goal.id })
     return res.status(201).json(goal)
   } catch (error) {
     return handleServiceError(res, error)
@@ -100,6 +102,7 @@ export async function update(req, res) {
 
   try {
     const goal = await goalService.updateGoal(req.auth, req.params.id, result.data)
+    await recordAuditEvent(req.auth.userId, 'goal.updated', { goalId: goal.id })
     return res.status(200).json(goal)
   } catch (error) {
     return handleServiceError(res, error)
@@ -109,6 +112,7 @@ export async function update(req, res) {
 export async function remove(req, res) {
   try {
     await goalService.deleteGoal(req.auth, req.params.id)
+    await recordAuditEvent(req.auth.userId, 'goal.deleted', { goalId: req.params.id })
     return res.status(200).json({ message: 'Meta excluída com sucesso.' })
   } catch (error) {
     return handleServiceError(res, error)

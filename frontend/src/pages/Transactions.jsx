@@ -1,5 +1,5 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FileSpreadsheet, FileText, Search, X, Filter, SlidersHorizontal, Upload, Trash2 } from 'lucide-react'
+import { FileSpreadsheet, FileText, Search, X, Filter, SlidersHorizontal, Upload, Trash2, Paperclip } from 'lucide-react'
 import { dataService } from '../services/dataService'
 import { applyTransactionFilters, createDefaultFilters, getAvailableCategories, calculateTransactionSummary, hasActiveFilters, resetFilters, TRANSACTION_TYPES, SORT_OPTIONS } from '../services/transactionFilters'
 import { formatCurrency, formatDate } from '../utils/formatters'
@@ -16,6 +16,8 @@ import {
 import { TransactionFormModal } from '../components/transactions/TransactionFormModal'
 import { ExcelExportModal } from '../components/transactions/ExcelExportModal'
 import { useValueVisibility, maskValue } from '../context/valueVisibility'
+import { downloadPdfReport } from '../services/pdfExport'
+import TransactionAttachmentsModal from '../components/transactions/TransactionAttachmentsModal'
 import { useAsyncData } from '../hooks/useAsyncData'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { useMonth } from '../context/monthState'
@@ -46,7 +48,9 @@ function Transactions({ onNavigate }) {
   const categories = data?.categories ?? EMPTY_DATA.categories
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isExportModalOpen, setIsExportModalOpen] = useState(false)
+  const [exportingPdf, setExportingPdf] = useState(false)
   const [editingTransaction, setEditingTransaction] = useState(null)
+  const [attachmentsTransaction, setAttachmentsTransaction] = useState(null)
   const [selectedIds, setSelectedIds] = useState(() => new Set())
   const [isBulkDeleting, setIsBulkDeleting] = useState(false)
   const [isImportingCsv, setIsImportingCsv] = useState(false)
@@ -90,6 +94,44 @@ function Transactions({ onNavigate }) {
     const monthTransactions = transactions.filter(t => t.date.startsWith(month))
     return calculateTransactionSummary(monthTransactions)
   }, [data, transactions, month])
+
+  const handleExportPdf = async () => {
+    setExportingPdf(true)
+    try {
+      const baseFilters = {
+        month,
+        type: filters.type === 'all' ? undefined : filters.type,
+        categoryId: filters.category === 'all' ? undefined : filters.category,
+        search: filters.search?.trim() || undefined,
+        pageSize: 100
+      }
+      const firstPage = await dataService.transactions.getPage({ ...baseFilters, page: 1 })
+      const allTransactions = [...firstPage.items]
+      for (let nextPage = 2; nextPage <= firstPage.totalPages; nextPage += 1) {
+        const result = await dataService.transactions.getPage({ ...baseFilters, page: nextPage })
+        allTransactions.push(...result.items)
+      }
+      const reportTransactions = applyTransactionFilters(allTransactions, effectiveFilters, categories)
+      const totals = calculateTransactionSummary(reportTransactions)
+      const lines = [
+        `Movimentações: ${reportTransactions.length}`,
+        `Receitas: ${formatCurrency(totals.income)}`,
+        `Despesas: ${formatCurrency(totals.expense)}`,
+        `Investimentos: ${formatCurrency(totals.investment)}`,
+        `Saldo: ${formatCurrency(totals.income - totals.expense - totals.investment)}`,
+        '',
+        ...reportTransactions.map(transaction => `${formatDate(transaction.date)} | ${transaction.type} | ${transaction.description} | ${formatCurrency(Number(transaction.amount))}`)
+      ]
+      downloadPdfReport({
+        title: 'Relatório de movimentações',
+        subtitle: `Monevo · ${month} · gerado em ${new Date().toLocaleString('pt-BR')}`,
+        lines,
+        filename: `monevo-movimentacoes-${month}.pdf`
+      })
+    } catch (exportError) {
+      notify(exportError?.message || 'Não foi possível gerar o PDF.', { tone: 'error' })
+    } finally { setExportingPdf(false) }
+  }
 
   const activeFiltersCount = useMemo(() => {
     return hasActiveFilters(effectiveFilters)
@@ -333,11 +375,12 @@ function Transactions({ onNavigate }) {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => window.print()}
-            title="Imprimir ou salvar como PDF"
+            loading={exportingPdf}
+            onClick={() => { void handleExportPdf() }}
+            title="Baixar relatório em PDF"
           >
             <FileText size={15} aria-hidden="true" />
-            Exportar PDF
+            Baixar PDF
           </Button>
           <Button variant="primary" onClick={() => handleOpenModal()}>
             Nova movimentação
@@ -563,11 +606,12 @@ function Transactions({ onNavigate }) {
                 <Button
             variant="secondary"
             size="sm"
-            onClick={() => window.print()}
-            title="Imprimir ou salvar como PDF"
+            loading={exportingPdf}
+            onClick={() => { void handleExportPdf() }}
+            title="Baixar relatório em PDF"
           >
             <FileText size={15} aria-hidden="true" />
-            Exportar PDF
+            Baixar PDF
           </Button>
           <Button variant="primary" onClick={() => handleOpenModal()}>
                   Adicionar movimentação
@@ -607,7 +651,7 @@ function Transactions({ onNavigate }) {
                       Valor <span aria-hidden="true">{getSortIcon('amount')}</span>
                     </button>
                   </th>
-                  <th scope="col" style={{ width: '100px' }}>Ações</th>
+                  <th scope="col" style={{ width: '150px' }}>Ações</th>
                 </tr>
               </thead>
               <tbody>
@@ -660,6 +704,7 @@ function Transactions({ onNavigate }) {
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                          <Button variant="ghost" size="sm" onClick={() => setAttachmentsTransaction(transaction)} aria-label={`Anexos de ${transaction.description}`} title="Anexar comprovante"><Paperclip size={16} aria-hidden="true" /></Button>
                           <Button
                             variant="ghost"
                             size="sm"
@@ -733,6 +778,7 @@ function Transactions({ onNavigate }) {
                   <TypeBadge type={transaction.type} />
                 </div>
                 <div className="transaction-mobile-actions">
+                  <Button variant="ghost" size="sm" onClick={() => setAttachmentsTransaction(transaction)} aria-label={`Anexos de ${transaction.description}`}><Paperclip size={15} aria-hidden="true" /> Anexos</Button>
                   <Button variant="ghost" size="sm" onClick={() => handleOpenModal({ ...transaction, id: undefined })} aria-label={`Duplicar movimentação ${transaction.description}`}>Duplicar</Button>
                   <Button variant="ghost" size="sm" onClick={() => handleOpenModal(transaction)} aria-label={`Editar movimentação ${transaction.description}`}>Editar</Button>
                   <Button variant="ghost" size="sm" onClick={() => handleDelete(transaction)} aria-label={`Excluir movimentação ${transaction.description}`}>Excluir</Button>
@@ -761,6 +807,8 @@ function Transactions({ onNavigate }) {
           loadData()
         }}
       />
+
+      {attachmentsTransaction && <TransactionAttachmentsModal transaction={attachmentsTransaction} onClose={() => setAttachmentsTransaction(null)} />}
 
       <ExcelExportModal
         isOpen={isExportModalOpen}

@@ -67,14 +67,14 @@ app.use(cors({
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   credentials: true,
-  allowedHeaders: ['Content-Type', 'Accept', 'X-NX-CSRF']
+  allowedHeaders: ['Content-Type', 'Accept', 'X-NX-CSRF', 'X-File-Name']
 }))
 // Explicit preflight response for authenticated application requests.
 app.options(/.*/, cors({
   origin(origin, callback) { callback(null, isAllowedOrigin(origin)) },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   credentials: true,
-  allowedHeaders: ['Content-Type', 'Accept', 'X-NX-CSRF']
+  allowedHeaders: ['Content-Type', 'Accept', 'X-NX-CSRF', 'X-File-Name']
 }))
 
 const apiLimiter = createRateLimiter({ windowMs: 60_000, max: 300 })

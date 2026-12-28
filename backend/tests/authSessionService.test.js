@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { createSession, validateSession, revokeSession } from '../src/services/authSessionService.js'
+import { createSession, validateSession, revokeSession, revokeAllUserSessions } from '../src/services/authSessionService.js'
 
 const now = new Date('2026-12-24T12:00:00.000Z')
 
@@ -71,6 +71,18 @@ test('revokes a valid session without returning token material', async () => {
   assert.deepEqual(state.updateArgs.where, { tokenHash: createHash('sha256').update(token).digest('hex'), revokedAt: null })
   assert.equal(await validateSession({ db, token, now }), null)
   assert.equal(await revokeSession({ db, token: 'malformed', now }), false)
+})
+
+test('revokes every active session for one user without touching other users or expired sessions', async () => {
+  const calls = []
+  const db = { userSession: { async updateMany(args) { calls.push(args); return { count: 3 } } } }
+  const revoked = await revokeAllUserSessions({ db, userId: 'user-1', now })
+  assert.equal(revoked, 3)
+  assert.deepEqual(calls[0], {
+    where: { userId: 'user-1', revokedAt: null, expiresAt: { gt: now } },
+    data: { revokedAt: now }
+  })
+  await assert.rejects(revokeAllUserSessions({ db, userId: '', now }), TypeError)
 })
 
 test('rejects invalid creation arguments and invalid clock values', async () => {

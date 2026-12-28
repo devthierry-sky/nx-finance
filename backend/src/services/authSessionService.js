@@ -104,3 +104,14 @@ export async function revokeSessionById({ db, userId, sessionId, now = new Date(
   })
   return result.count > 0
 }
+
+export async function revokeAllUserSessions({ db, userId, now = new Date() } = {}) {
+  requireDb(db)
+  if (typeof userId !== 'string' || !userId) throw new TypeError('userId must be a non-empty string')
+  validDate(now, 'now')
+  const result = await db.userSession.updateMany({
+    where: { userId, revokedAt: null, expiresAt: { gt: now } },
+    data: { revokedAt: now }
+  })
+  return result.count
+}

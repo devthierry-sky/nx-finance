@@ -1,8 +1,8 @@
-import './App.css'
+﻿import './App.css'
 import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import { MainLayout } from './components/layout'
 import { FeedbackProvider, ErrorBoundary } from './components/common'
-import { LoadingState } from './components/common/AsyncState'
+import { NxBrandLogo } from './components/common/NxBrandLogo'
 import { ValueVisibilityProvider } from './context/ValueVisibilityContext'
 import { MonthProvider } from './context/MonthContext'
 import { useSession } from './context/sessionState.js'
@@ -76,14 +76,11 @@ export function App() {
       .catch(() => window.location.replace('/planos?checkout=unavailable'))
   }, [loading, authenticated, pathname])
 
-  // Enquanto carrega a sessão, não renderiza nada (evita flicker).
-  if (loading) return null
-
   // Roteamento público vs autenticado
   if (isPublicPath(pathname)) {
     if (pathname === '/entrar') {
       return (
-        <Suspense fallback={<LoadingState label="Carregando login…" />}>
+        <Suspense fallback={<div className="landing-loading" role="status" aria-live="polite"><NxBrandLogo size={48} /><div className="landing-loading-track"><span /></div><p>Carregando NX FINANCE</p></div>}>
           <LoginPage />
         </Suspense>
       )
@@ -91,23 +88,26 @@ export function App() {
     if (LEGAL_PATHS.includes(pathname)) {
       const type = pathname.slice(1) // 'termos' | 'privacidade' | 'lgpd'
       return (
-        <Suspense fallback={<LoadingState label="Carregando página…" />}>
+        <Suspense fallback={<div className="landing-loading" role="status" aria-live="polite"><NxBrandLogo size={48} /><div className="landing-loading-track"><span /></div><p>Carregando NX FINANCE</p></div>}>
           <LegalPage type={type} />
         </Suspense>
       )
     }
     // Landing pública (/ e /planos)
     return (
-      <Suspense fallback={<LoadingState label="Carregando NX FINANCE…" />}>
+      <Suspense fallback={<div className="landing-loading" role="status" aria-live="polite"><NxBrandLogo size={48} /><div className="landing-loading-track"><span /></div><p>Carregando NX FINANCE</p></div>}>
         <LandingPage />
       </Suspense>
     )
   }
 
+  // Rotas privadas aguardam a consulta de sessão antes de decidir o acesso.
+  if (loading) return null
+
   // Qualquer outra rota exige autenticação
   if (!authenticated) {
     return (
-      <Suspense fallback={<LoadingState label="Carregando login…" />}>
+        <Suspense fallback={<div className="landing-loading" role="status" aria-live="polite"><NxBrandLogo size={48} /><div className="landing-loading-track"><span /></div><p>Carregando NX FINANCE</p></div>}>
         <LoginPage />
       </Suspense>
     )
@@ -121,7 +121,7 @@ export function App() {
     }
 
     return (
-      <Suspense fallback={<LoadingState label="Carregando migração…" />}>
+      <Suspense fallback={<div className="landing-loading" role="status" aria-live="polite"><NxBrandLogo size={48} /><div className="landing-loading-track"><span /></div><p>Carregando migração…</p></div>}>
         <LegacyMigrationWizard onComplete={() => {
           try { localStorage.setItem('nx_legacy_migration_done', '1') } catch { /* ignora */ }
           window.location.href = '/app'

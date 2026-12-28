@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process'
+﻿import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -111,6 +111,6 @@ start('frontend', frontendDir, ['run', 'dev'])
 
 await waitForBackend()
 
-console.log('Frontend: http://localhost:5173')
+console.log('Frontend: http://127.0.0.1:5173')
 console.log('Backend:  http://127.0.0.1:3001/api')
 console.log('Pressione Ctrl+C para encerrar ambos.\n')

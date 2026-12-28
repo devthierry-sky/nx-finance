@@ -1,4 +1,5 @@
 import { logger } from '../lib/logger.js'
+import { z } from 'zod'
 import {
   getAllPlans,
   getPlanLimits,
@@ -8,6 +9,11 @@ import {
   cancelSubscription,
   processWebhook
 } from '../services/billingService.js'
+
+const checkoutSchema = z.object({
+  plan: z.enum(['basico', 'profissional', 'vitalicio', 'essencial', 'pro', 'familia']),
+  provider: z.literal('stripe').default('stripe')
+})
 
 export async function getPlans(req, res) {
   return res.status(200).json({ plans: getAllPlans() })
@@ -49,9 +55,12 @@ export async function checkEntitlement(req, res) {
 }
 
 export async function createSubscriptionHandler(req, res) {
+  const parsed = checkoutSchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Plano ou provedor de pagamento inválido.', code: 'INVALID_CHECKOUT_INPUT', details: parsed.error.flatten() })
+  }
   try {
-    const { plan, provider } = req.body || {}
-    const result = await createSubscription(req.auth, { plan, provider })
+    const result = await createSubscription(req.auth, parsed.data)
     return res.status(201).json({
       subscription: result.subscription,
       checkoutUrl: result.checkoutUrl

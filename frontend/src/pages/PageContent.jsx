@@ -12,6 +12,7 @@ const Categories = lazy(() => import('./categories/Categories'))
 const Settings = lazy(() => import('./settings/Settings'))
 const RecurringBills = lazy(() => import('./recurring-bills/RecurringBillsPage'))
 const FutureBillsPage = lazy(() => import('./FutureBillsPage'))
+const CreditCardInvoicesPage = lazy(() => import('./CreditCardInvoicesPage'))
 
 function PageContent({ activePage, onNavigate }) {
   let page
@@ -36,6 +37,9 @@ function PageContent({ activePage, onNavigate }) {
       break
     case 'future-bills':
       page = <FutureBillsPage onNavigate={onNavigate} />
+      break
+    case 'credit-card-invoices':
+      page = <CreditCardInvoicesPage />
       break
     case 'settings':
       page = <Settings />

@@ -1706,3 +1706,19 @@
     transition: none;
   }
 }
+
+/* Keep CTA links visually identical to buttons across hover and keyboard focus. */
+.landing a.nav-btn-primary,
+.landing a.hero-btn-primary {
+  text-decoration: none;
+  color: #fff;
+}
+.landing a.nav-btn-primary:hover,
+.landing a.hero-btn-primary:hover {
+  color: #fff;
+}
+.landing a.nav-btn-primary:focus-visible,
+.landing a.hero-btn-primary:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 3px;
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 import { AlertCircle, ArrowLeft, ArrowRight, Check } from 'lucide-react'
 import { NxBrandLogo } from '../../components/common/NxBrandLogo'
 import { Button } from '../../components/common/Button'
@@ -74,7 +74,7 @@ export function LoginPage() {
     const requested = new URLSearchParams(window.location.search).get('returnTo')
     const target = requested && !requested.startsWith('/onboarding') && requested.startsWith('/') &&
       !requested.startsWith('//') && !requested.includes('\\') ? requested : '/app'
-    window.location.replace(target)
+    window.location.assign(target)
   }
 
   const submitPasswordAuth = async (event) => {
@@ -152,7 +152,7 @@ export function LoginPage() {
         requested && !requested.startsWith('/onboarding') && requested.startsWith('/') && !requested.startsWith('//') && !requested.includes('\\')
           ? requested
           : '/app'
-      window.location.replace(target)
+    window.location.assign(target)
       return
     }
 
@@ -214,11 +214,7 @@ export function LoginPage() {
             <span className="auth-google-mark" aria-hidden="true">G</span>
             {providersLoading ? 'Verificando Google…' : 'Continuar com Google'}
           </button>}
-          {!mfaRequired && !['forgot', 'reset'].includes(authMode) && !providersLoading && !googleEnabled && (
-            <p id="auth-google-status" className="auth-provider-note">
-              Google ainda não foi configurado neste servidor.
-            </p>
-          )}
+
 
           {!mfaRequired && !['forgot', 'reset'].includes(authMode) && <div className="auth-divider" aria-hidden="true"><span>ou use seu e-mail</span></div>}
 

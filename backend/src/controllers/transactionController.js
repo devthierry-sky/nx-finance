@@ -3,6 +3,8 @@ import { z } from 'zod'
 import * as transactionService from '../services/transactionService.js'
 import { parseTransactionPagination } from '../lib/transactionPagination.js'
 import { ScopingError } from '../lib/scoping.js'
+import { recordAuditEvent } from '../services/auditEventService.js'
+import { getStoredAttachmentKeys, removeStoredAttachmentFiles } from '../services/transactionAttachmentService.js'
 
 const dateSchema = z.string().regex(
   /^\d{4}-\d{2}-\d{2}$/,
@@ -158,6 +160,7 @@ export async function create(req, res) {
 
   try {
     const transaction = await transactionService.createTransaction(validation.data, req.auth)
+    await recordAuditEvent(req.auth.userId, 'transaction.created', { transactionId: transaction.id })
     return res.status(201).json(transaction)
   } catch (error) {
     return handleError(error, res, 'Erro ao criar movimentação.')
@@ -180,6 +183,7 @@ export async function update(req, res) {
       validation.data,
       req.auth
     )
+    await recordAuditEvent(req.auth.userId, 'transaction.updated', { transactionId: transaction.id })
 
     return res.status(200).json(transaction)
   } catch (error) {
@@ -189,7 +193,10 @@ export async function update(req, res) {
 
 export async function remove(req, res) {
   try {
+    const attachmentKeys = await getStoredAttachmentKeys(req.auth.userId, { transactionId: req.params.id })
     await transactionService.deleteTransaction(req.params.id, req.auth)
+    await removeStoredAttachmentFiles(req.auth.userId, attachmentKeys)
+    await recordAuditEvent(req.auth.userId, 'transaction.deleted', { transactionId: req.params.id })
 
     return res.status(200).json({
       message: 'Movimentação excluída com sucesso.'

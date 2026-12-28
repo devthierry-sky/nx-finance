@@ -2,7 +2,7 @@ import { logger } from '../lib/logger.js'
 import { createHash, randomBytes } from 'node:crypto'
 
 import { prisma } from '../lib/prisma.js'
-import { createSession, revokeSession, listUserSessions, revokeSessionById } from '../services/authSessionService.js'
+import { createSession, revokeSession, listUserSessions, revokeSessionById, revokeAllUserSessions } from '../services/authSessionService.js'
 import { findOrCreateUserByExternalIdentity } from '../services/authIdentityService.js'
 import { hashPassword, verifyPassword } from '../services/passwordAuthService.js'
 import {
@@ -19,6 +19,7 @@ import { clearSessionCookie, parseCookies, sessionCookie } from '../middleware/a
 import { z } from 'zod'
 import { beginTotpEnrollment, confirmTotpEnrollment, disableTotp, issueTotpChallenge, completeTotpChallenge } from '../services/totpService.js'
 import { recordAuditEvent } from '../services/auditEventService.js'
+import { clearFailedLogins, recordFailedLogin } from '../services/loginAttemptService.js'
 
 const SESSION_TTL_DAYS = 7
 const credentialsSchema = z.object({
@@ -72,9 +73,11 @@ export async function register(req, res, next) {
     })
     if (isEmailVerificationRequired()) {
       await sendVerificationEmail({ db: prisma, user })
+      await recordAuditEvent(user.id, 'auth.registered')
       return res.status(201).json({ success: true, authenticated: false, verificationRequired: true })
     }
     await issueSession(res, user.id)
+    await recordAuditEvent(user.id, 'auth.registered')
     return res.status(201).json({ success: true, authenticated: true })
   } catch (error) {
     if (error?.code === 'P2002') {
@@ -98,8 +101,11 @@ export async function passwordLogin(req, res, next) {
     })
     const valid = await verifyPassword(credentials.password, user?.passwordHash)
     if (!user || !valid) {
+      const delayMs = await recordFailedLogin({ email: credentials.email })
+      await new Promise(resolve => setTimeout(resolve, delayMs))
       return res.status(401).json({ error: 'E-mail ou senha incorretos.', code: 'INVALID_LOGIN' })
     }
+    await clearFailedLogins({ email: credentials.email })
     if (isEmailVerificationRequired() && !user.emailVerifiedAt) {
       return res.status(403).json({ error: 'Confirme seu e-mail antes de entrar.', code: 'EMAIL_NOT_VERIFIED' })
     }
@@ -250,6 +256,15 @@ export async function revokeOtherSession(req, res, next) {
   } catch (error) { return next(error) }
 }
 
+export async function revokeAllSessions(req, res, next) {
+  try {
+    const count = await revokeAllUserSessions({ db: prisma, userId: req.auth.userId })
+    await recordAuditEvent(req.auth.userId, 'auth.sessions_revoked_all', { count })
+    res.setHeader('Set-Cookie', clearSessionCookie())
+    return res.json({ success: true, revoked: count })
+  } catch (error) { return next(error) }
+}
+
 export async function startTotp(req, res, next) {
   try { return res.json(await beginTotpEnrollment({ db: prisma, userId: req.auth.userId })) }
   catch (error) {
@@ -264,6 +279,7 @@ export async function confirmTotp(req, res, next) {
   if (!parsed.success) return res.status(400).json({ error: 'Informe o código de seis dígitos do aplicativo autenticador.' })
   try {
     const result = await confirmTotpEnrollment({ db: prisma, userId: req.auth.userId, code: parsed.data.code })
+    if (result) await recordAuditEvent(req.auth.userId, 'auth.totp_enabled')
     return result ? res.json({ success: true, recoveryCodes: result.recoveryCodes }) : res.status(400).json({ error: 'Código inválido ou configuração expirada.' })
   } catch (error) {
     if (error.code === 'TOTP_KEY_NOT_CONFIGURED') return res.status(503).json({ error: 'O administrador ainda não configurou a chave de segurança do 2FA.', code: error.code })
@@ -276,6 +292,7 @@ export async function disableTotpHandler(req, res, next) {
   if (!parsed.success) return res.status(400).json({ error: 'Informe o código de seis dígitos do aplicativo autenticador.' })
   try {
     const disabled = await disableTotp({ db: prisma, userId: req.auth.userId, code: parsed.data.code })
+    if (disabled) await recordAuditEvent(req.auth.userId, 'auth.totp_disabled')
     return disabled ? res.json({ success: true }) : res.status(400).json({ error: 'Código inválido.' })
   } catch (error) { return next(error) }
 }
@@ -414,6 +431,7 @@ export async function callback(req, res) {
     const { token, session } = await createSession({ db: prisma, userId: user.id, expiresAt })
 
     res.setHeader('Set-Cookie', sessionCookie(token, expiresAt))
+    await recordAuditEvent(user.id, 'auth.oidc_login')
 
     return redirectToApp(req, res, returnTo)
   } catch (error) {

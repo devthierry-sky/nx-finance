@@ -67,6 +67,8 @@ model User {
   subscriptions   Subscription[]
   payments        Payment[]
   creditCards     CreditCard[]
+  creditCardInvoices CreditCardInvoice[]
+  transactionAttachments TransactionAttachment[]
   totpSecretEncrypted String?
   totpEnabledAt DateTime?
   totpLastUsedStep BigInt?
@@ -171,6 +173,7 @@ model Transaction {
   investment    Investment?    @relation(fields: [investmentId], references: [id], onDelete: SetNull)
   occurrence    RecurringBillOccurrence?
   investmentTransaction InvestmentTransaction?
+  attachments TransactionAttachment[]
 
   @@index([date])
   @@index([userId])
@@ -207,6 +210,40 @@ model RecurringBill {
   @@index([categoryId])
   @@index([userId])
   @@index([frequency])
+}
+
+model CreditCardInvoice {
+  id          String   @id @default(uuid())
+  userId      String
+  creditCardId String
+  periodStart DateTime @db.Date
+  periodEnd   DateTime @db.Date
+  dueDate     DateTime @db.Date
+  paidAt      DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  creditCard CreditCard @relation(fields: [creditCardId], references: [id], onDelete: Cascade)
+
+  @@unique([creditCardId, periodEnd])
+  @@index([userId, dueDate])
+}
+
+model TransactionAttachment {
+  id            String   @id @default(uuid())
+  userId        String
+  transactionId String
+  storageKey    String   @unique
+  originalName  String   @db.VarChar(180)
+  mimeType      String   @db.VarChar(80)
+  byteSize      Int
+  createdAt     DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, transactionId, createdAt])
 }
 
 model RecurringBillOccurrence {
@@ -466,6 +503,7 @@ model CreditCard {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   transactions Transaction[]
+  invoices CreditCardInvoice[]
 
   @@index([userId])
 }

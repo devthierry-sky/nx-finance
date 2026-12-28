@@ -1,4 +1,5 @@
 import { logger } from '../lib/logger.js'
+import { recordAuditEvent } from '../services/auditEventService.js'
 import { z } from 'zod'
 
 import {
@@ -111,6 +112,7 @@ export async function storeInvestment(req, res) {
     }
 
     const investment = await createInvestment(req.auth, validation.data)
+    await recordAuditEvent(req.auth.userId, 'investment.created', { investmentId: investment.id })
 
     return res.status(201).json(investment)
   } catch (error) {
@@ -139,6 +141,7 @@ export async function editInvestment(req, res) {
     const { id } = req.params
 
     const investment = await updateInvestment(req.auth, id, validation.data)
+    await recordAuditEvent(req.auth.userId, 'investment.updated', { investmentId: investment.id })
 
     return res.status(200).json(investment)
   } catch (error) {
@@ -152,6 +155,7 @@ export async function removeInvestment(req, res) {
     const { id } = req.params
 
     await deleteInvestment(req.auth, id)
+    await recordAuditEvent(req.auth.userId, 'investment.deleted', { investmentId: id })
 
     return res.status(200).json({
       message: 'Investimento excluído com sucesso.'

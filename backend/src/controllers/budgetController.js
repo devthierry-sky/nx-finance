@@ -2,6 +2,7 @@ import { logger } from '../lib/logger.js'
 import { z } from 'zod'
 import * as budgetService from '../services/budgetService.js'
 import { ScopingError } from '../lib/scoping.js'
+import { recordAuditEvent } from '../services/auditEventService.js'
 
 const monthYearSchema = z.string().regex(
   /^\d{4}-(0[1-9]|1[0-2])$/,
@@ -115,6 +116,7 @@ export async function create(req, res) {
 
   try {
     const budget = await budgetService.createBudget(validation.data, req.auth)
+    await recordAuditEvent(req.auth.userId, 'budget.created', { budgetId: budget.id })
     return res.status(201).json(budget)
   } catch (error) {
     return handleServiceError(error, res, 'criar')
@@ -137,6 +139,7 @@ export async function update(req, res) {
       validation.data,
       req.auth
     )
+    await recordAuditEvent(req.auth.userId, 'budget.updated', { budgetId: budget.id })
 
     return res.status(200).json(budget)
   } catch (error) {
@@ -147,6 +150,7 @@ export async function update(req, res) {
 export async function remove(req, res) {
   try {
     await budgetService.deleteBudget(req.params.id, req.auth)
+    await recordAuditEvent(req.auth.userId, 'budget.deleted', { budgetId: req.params.id })
 
     return res.status(200).json({
       message: 'Orçamento excluído com sucesso.'

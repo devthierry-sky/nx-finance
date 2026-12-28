@@ -1,11 +1,21 @@
 import { logger } from '../lib/logger.js'
 import { createWaitlistEntry, waitlistLimiter } from '../services/waitlistService.js'
+import { z } from 'zod'
+
+const waitlistSchema = z.object({
+  email: z.string().trim().email().max(254),
+  name: z.string().trim().max(100).optional().nullable()
+})
 
 export { waitlistLimiter }
 
 export async function waitlistHandler(req, res) {
+  const parsed = waitlistSchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Informe um e-mail válido.', code: 'INVALID_WAITLIST_INPUT', details: parsed.error.flatten() })
+  }
   try {
-    const { email, name } = req.body || {}
+    const { email, name } = parsed.data
 
     const result = await createWaitlistEntry({
       email,

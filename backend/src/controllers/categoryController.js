@@ -2,6 +2,7 @@ import { logger } from '../lib/logger.js'
 import { z } from 'zod'
 import * as categoryService from '../services/categoryService.js'
 import { ScopingError } from '../lib/scoping.js'
+import { recordAuditEvent } from '../services/auditEventService.js'
 
 const categorySchema = z.object({
   name: z.string().trim().min(1, 'O nome é obrigatório').max(50),
@@ -73,6 +74,7 @@ export async function create(req, res) {
 
   try {
     const category = await categoryService.createCategory(validation.data, req.auth)
+    await recordAuditEvent(req.auth.userId, 'category.created', { categoryId: category.id })
     return res.status(201).json(category)
   } catch (error) {
     return handleError(error, res, 'Erro ao criar categoria.')
@@ -95,6 +97,7 @@ export async function update(req, res) {
       validation.data,
       req.auth
     )
+    await recordAuditEvent(req.auth.userId, 'category.updated', { categoryId: category.id })
 
     return res.status(200).json(category)
   } catch (error) {
@@ -128,6 +131,7 @@ export async function reassign(req, res) {
 export async function remove(req, res) {
   try {
     const result = await categoryService.deleteCategory(req.params.id, req.auth)
+    await recordAuditEvent(req.auth.userId, 'category.deleted', { categoryId: req.params.id })
 
     return res.status(200).json({
       message: 'Categoria excluída com sucesso.',

@@ -1,5 +1,10 @@
+const DEFAULT_API_URL =
+  typeof window !== 'undefined' && window.location?.hostname === '127.0.0.1'
+    ? 'http://127.0.0.1:3001/api'
+    : 'http://localhost:3001/api'
+
 const API_URL = (
-  import.meta.env?.VITE_API_URL || 'http://localhost:3001/api'
+  import.meta.env?.VITE_API_URL || DEFAULT_API_URL
 ).replace(/\/+$/, '')
 
 const DEFAULT_TIMEOUT_MS = 30000
@@ -65,6 +70,7 @@ async function request(endpoint, options = {}) {
   const {
     method = 'GET',
     body,
+    rawBody,
     headers = {},
     signal,
     timeoutMs = DEFAULT_TIMEOUT_MS
@@ -83,9 +89,11 @@ async function request(endpoint, options = {}) {
         Accept: 'application/json',
         ...(!isSafeMethod ? { 'X-NX-CSRF': '1' } : {}),
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(rawBody !== undefined ? { 'Content-Type': 'application/octet-stream' } : {}),
         ...headers
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(rawBody !== undefined ? { body: rawBody } : {}),
       signal: requestSignal.signal
     })
   } catch (error) {
@@ -157,7 +165,29 @@ export const apiClient = {
     request(endpoint, { ...options, method: 'PATCH', body }),
 
   delete: (endpoint, options = {}) =>
-    request(endpoint, { ...options, method: 'DELETE' })
+    request(endpoint, { ...options, method: 'DELETE' }),
+
+  upload: (endpoint, bytes, filename, options = {}) =>
+    request(endpoint, {
+      ...options,
+      method: 'POST',
+      rawBody: bytes,
+      headers: { 'X-File-Name': encodeURIComponent(filename), ...options.headers }
+    }),
+
+  getBlob: async (endpoint, options = {}) => {
+    const response = await fetch(`${API_URL}${endpoint}`, {
+      method: 'GET', credentials: 'include', headers: { Accept: '*/*', ...options.headers },
+      signal: options.signal
+    })
+    if (!response.ok) {
+      let message = `Erro na requisição (${response.status}).`
+      try { const data = await response.json(); message = data?.error || data?.message || message } catch {}
+      if (response.status === 401) notifyUnauthorized(endpoint, response.status, 'UNAUTHENTICATED')
+      throw new ApiError(message, { status: response.status })
+    }
+    return response.blob()
+  }
 }
 
 export { API_URL, UNAUTHORIZED_EVENT }

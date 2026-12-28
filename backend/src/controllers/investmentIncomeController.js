@@ -3,6 +3,7 @@ import * as ledger from '../services/investmentLedgerService.js'
 import { syncDividends } from '../services/marketData/marketDataService.js'
 import { sendInvestmentError } from '../lib/apiErrors.js'
 import { dateOnlySchema, nonNegativeNumberInput, parseOrRespond } from '../lib/validation.js'
+import { recordAuditEvent } from '../services/auditEventService.js'
 
 const incomeSchema = z.object({
   type: z.enum(['dividend', 'jcp', 'fii_yield', 'other']),
@@ -47,6 +48,7 @@ export async function create(req, res) {
 
   try {
     const income = await ledger.createIncome(req.auth, req.params.id, data)
+    await recordAuditEvent(req.auth.userId, 'investment_income.created', { investmentId: req.params.id, incomeId: income.id })
     return res.status(201).json(income)
   } catch (error) {
     return sendInvestmentError(error, res, 'Erro ao criar provento.')
@@ -59,6 +61,7 @@ export async function update(req, res) {
 
   try {
     const income = await ledger.updateIncome(req.auth, req.params.id, req.params.incomeId, data)
+    await recordAuditEvent(req.auth.userId, 'investment_income.updated', { investmentId: req.params.id, incomeId: income.id })
     return res.status(200).json(income)
   } catch (error) {
     return sendInvestmentError(error, res, 'Erro ao atualizar provento.')
@@ -68,6 +71,7 @@ export async function update(req, res) {
 export async function remove(req, res) {
   try {
     await ledger.deleteIncome(req.auth, req.params.id, req.params.incomeId)
+    await recordAuditEvent(req.auth.userId, 'investment_income.deleted', { investmentId: req.params.id, incomeId: req.params.incomeId })
     return res.status(200).json({ message: 'Provento excluído com sucesso.' })
   } catch (error) {
     return sendInvestmentError(error, res, 'Erro ao excluir provento.')

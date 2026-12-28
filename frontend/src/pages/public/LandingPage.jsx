@@ -229,16 +229,16 @@ export function LandingPage() {
             <NxBrandLogo size={30} className="header-logo" />
             <nav className="landing-nav" aria-label="Navegação principal">
               <a href="#recursos" className="nav-link">Recursos</a>
-              <a href="#como-funciona" className="nav-link">Como funciona</a>
+              <a href="#recursos" className="nav-link">Como funciona</a>
               <a href="#seguranca" className="nav-link">Segurança</a>
               <a href="#planos" className="nav-link">Planos</a>
               <a href="#perguntas" className="nav-link">Dúvidas</a>
             </nav>
             <div className="landing-actions">
               <a href="/entrar" className="nav-link nav-link-ghost">Entrar</a>
-              <Button variant="primary" onClick={() => (window.location.href = '/entrar?mode=register')} className="nav-btn-primary">
+              <a href="/entrar?mode=register" className="btn btn-primary btn-md nav-btn-primary">
                 Começar agora
-              </Button>
+              </a>
             </div>
           </div>
         </div>
@@ -256,9 +256,9 @@ export function LandingPage() {
                 Organize lançamentos, orçamentos mensais, contas recorrentes, metas e investimentos em um único painel escuro e rápido no navegador.
               </p>
               <div className="hero-ctas">
-                <Button variant="primary" onClick={() => (window.location.href = '/entrar?mode=register')} className="hero-btn-primary">
+                <a href="/entrar?mode=register" className="btn btn-primary btn-md hero-btn-primary">
                   Criar conta
-                </Button>
+                </a>
                 <Button
                   variant="secondary"
                   onClick={() => document.getElementById('recursos')?.scrollIntoView({

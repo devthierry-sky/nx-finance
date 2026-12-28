@@ -22,6 +22,7 @@ function makeSnapshotClient() {
     investment: empty,
     recurringBill: empty,
     creditCard: empty,
+    creditCardInvoice: empty,
     recurringBillOccurrence: empty,
     transaction: empty,
     budget: empty,

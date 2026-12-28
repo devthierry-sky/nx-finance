@@ -73,15 +73,17 @@ Camadas: `routes → controllers (Zod) → services (Prisma) → PostgreSQL`.
 
 ## 5. Modelo de dados
 
-Entidades: `Category`, `Transaction`, `RecurringBill`, `RecurringBillOccurrence`, `Budget`, `Goal`, `Investment`.
+Entidades: `Category`, `Transaction`, `TransactionAttachment`, `RecurringBill`, `RecurringBillOccurrence`, `Budget`, `Goal`, `Investment`, `CreditCard` e `CreditCardInvoice`.
 
 - `RecurringBillOccurrence` é a fonte de verdade das ocorrências: conta, data de referência, valor individual, estado/data de pagamento e transação associada. Unique por `(recurringBillId, dueDate)` e `transactionId` único.
 - As colunas `paidOccurrences`/`occurrenceAmounts` de `RecurringBill` permanecem apenas como legado congelado (backfill já executado); a API devolve campos derivados da tabela para compatibilidade.
 - FKs de categoria/conta/investimento usam `ON DELETE SET NULL`; ocorrências usam `ON DELETE CASCADE` a partir da conta e `SET NULL` a partir da transação.
 - Uniques: `Transaction(recurringBillId, recurringOccurrenceDate)`, `Budget(monthYear, categoryId)`, `RecurringBillOccurrence(recurringBillId, dueDate)`.
 - CHECKs: valores positivos, `dueDay` 1–31, `endDate >= startDate`, formato de `monthYear`, par conta/data de ocorrência consistente.
-- Migrations: `init`, `add_categories_and_recurring_bills`, `add_budgets_goals_investments`, `audit_unique_constraints`, `recurring_occurrences_and_constraints`, `investment_module`, `investment_legacy_amount_nonnegative`.
+- Migrations: `init`, categorias/contas recorrentes, orçamentos/metas/investimentos, identidades/autenticação, cobrança, TOTP, rate limits, auditoria, criação recorrente, vínculo de cartões, faturas e anexos.
 - O módulo de investimentos (operações, proventos, histórico de preços, benchmarks, alocação ideal e integração com a brapi) está documentado em [`investimentos.md`](investimentos.md).
+- `CreditCardInvoice` guarda o pagamento por cartão e data de fechamento; as compras e totais do ciclo são calculados a partir das movimentações vinculadas. O estado aberto/fechado é derivado do fechamento e do dia local.
+- `TransactionAttachment` guarda somente metadados no PostgreSQL; o conteúdo fica em `backend/uploads/receipts/<userId>` (ou `RECEIPT_STORAGE_DIR`) com nome de armazenamento aleatório. O limite atual é 8 MB por arquivo, 12 por movimentação e 250 MB por usuário.
 
 ## 6. Fluxo de migração (localStorage → PostgreSQL)
 
@@ -98,7 +100,7 @@ Se a reconciliação falhar após importação bem-sucedida, o status é gravado
 
 ## 7. Backup, restauração e reset
 
-- **Exportar:** `GET /api/maintenance/export` (inclui ocorrências e as entidades do módulo de investimentos) + preferências locais.
+- **Exportar:** `GET /api/maintenance/export` (inclui ocorrências, estado de pagamento de faturas e entidades do módulo de investimentos) + preferências locais. Arquivos de comprovantes não são incluídos.
 - **Importar (merge):** mescla sem sobrescrever valores existentes; preferências locais só são aplicadas após sucesso.
 - **Restaurar (replace):** exige digitar `SUBSTITUIR`, permite baixar o backup atual antes e substitui tudo em uma transação.
 - **Reset:** confirmação na UI + `{ confirmation: 'APAGAR' }` no backend; apaga tudo em uma transação. A cópia legada do navegador é preservada.
@@ -127,7 +129,8 @@ As rotas de manutenção usam a sessão da aplicação e escopo por usuário. Op
 - Update no frontend faz GET + PUT; em duas abas simultâneas vale a última escrita.
 - A paginação de movimentações é opt-in (`page`/`pageSize`); as demais listagens não paginam.
 - O estado de filtros/mês das páginas é perdido ao navegar entre páginas.
-- Preferências locais se limitam ao limite mensal padrão e à ocultação de valores; não há tema claro nem conversão de moeda.
+- Preferências da interface persistidas no servidor incluem tema claro/escuro, densidade, tamanho de fonte, limite mensal padrão e ocultação de valores. Conversão de moeda ainda não existe.
+- O PWA guarda o shell estático, mas os dados financeiros e alterações dependem de conexão. Anexos não são espelhados pelo backup S3/R2 atual e exigem cópia protegida separada.
 - `Investment.amount` é a posição inicial persistida; aportes vinculados são somados para exibição.
 - A FK de `Transaction.recurringBillId` usa `SET NULL`, enquanto a CHECK exige o par conta/data consistente: exclusões de contas recorrentes devem passar pelo serviço (`deleteRecurringBill` limpa os dois campos). Exclusões diretas no banco podem violar a CHECK.
 - Migrations com índices/CHECKs únicos foram aplicadas após verificação de ausência de duplicatas; em outro ambiente, faça backup e saneie os dados antes de `migrate deploy`.
