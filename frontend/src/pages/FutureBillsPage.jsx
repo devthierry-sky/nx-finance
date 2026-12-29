@@ -217,8 +217,8 @@ function FutureBillsPage({ onNavigate }) {
       <div className="future-nubank-shell">
         <div className="future-nubank-topbar">
               <div>
-                <h1 className="future-nubank-title">Contas futuras</h1>
-                <p className="future-nubank-subtitle">Veja quanto já está previsto para os próximos meses.</p>
+                <h1 className="page-header-title">Contas futuras</h1>
+                <p className="page-header-subtitle future-nubank-subtitle">Veja quanto já está previsto para os próximos meses.</p>
               </div>
           <div className="future-month-picker" ref={monthPickerRef}>
             <button

@@ -184,7 +184,7 @@ export const dataService = {
       asList(await apiClient.get('/transactions', options)).map(normalizeTransaction),
     getPage: async (filters = {}, options = {}) => {
       const params = new URLSearchParams({ page: String(filters.page || 1), pageSize: String(filters.pageSize || 50) })
-      for (const key of ['month', 'type', 'categoryId', 'search']) {
+      for (const key of ['month', 'type', 'categoryId', 'creditCardId', 'search']) {
         if (filters[key]) params.set(key, filters[key])
       }
       for (const key of ['fromMonth', 'toMonth']) {

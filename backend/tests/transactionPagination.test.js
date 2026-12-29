@@ -44,6 +44,19 @@ test('rejeita parâmetros ausentes em par, malformados, inválidos ou acima do l
   }
 })
 
+test('aceita filtro por cartão (uuid ou "none" para sem cartão) e rejeita valor inválido', () => {
+  const cardId = '123e4567-e89b-12d3-a456-426614174000'
+  assert.deepEqual(parseTransactionPagination({ page: '1', pageSize: '10', creditCardId: cardId }), {
+    success: true,
+    data: { page: 1, pageSize: 10, creditCardId: cardId }
+  })
+  assert.deepEqual(parseTransactionPagination({ page: '1', pageSize: '10', creditCardId: 'none' }), {
+    success: true,
+    data: { page: 1, pageSize: 10, creditCardId: 'none' }
+  })
+  assert.deepEqual(parseTransactionPagination({ page: '1', pageSize: '10', creditCardId: 'todos' }), { success: false })
+})
+
 test('aceita o último offset seguro e rejeita o primeiro offset inseguro', () => {
   assert.deepEqual(parseTransactionPagination({ page: '90071992547410', pageSize: '100' }), {
     success: true,

@@ -61,6 +61,8 @@ STRIPE_SECRET_KEY=<chave Stripe do modo de teste durante homologação>
 STRIPE_WEBHOOK_SECRET=<segredo do endpoint de webhook de teste>
 ```
 
+Em produção, o processo da API falha no boot se `APP_ORIGIN` não for uma origem HTTPS válida ou se não estiver incluída em `CORS_ORIGINS`. Use apenas origens exatas, sem curingas. Configure `VITE_API_URL` antes do build para apontar para a API pública.
+
 Não usar `legacy_local`, não colocar segredo Stripe em variáveis `VITE_*` e não reutilizar credenciais de teste no modo live.
 Mantenha `MARKET_AUTO_REFRESH_ENABLED=false` para não fazer polling global da brapi. A página não atualiza cotações ao abrir; o botão de atualização manual reutiliza o cache por ticker por 30 minutos. Cada ticker sem cache ainda consome uma chamada da API.
 Gere `TOTP_ENCRYPTION_KEY` com `openssl rand -hex 32` e mantenha o mesmo valor entre reinicializações; a perda dessa chave impede a validação dos autenticadores já cadastrados. Aplique as migrações do Prisma com `npm run db:migrate` antes de iniciar a versão que usa cartões ou 2FA.

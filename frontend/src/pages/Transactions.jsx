@@ -1,5 +1,7 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FileSpreadsheet, FileText, Search, X, Filter, SlidersHorizontal, Upload, Trash2, Paperclip } from 'lucide-react'
+import { FileSpreadsheet, FileText, Search, X, Filter, SlidersHorizontal, Upload, Trash2, Paperclip, CreditCard } from 'lucide-react'
+import { getCardShortLabel } from '../services/creditCardInvoices'
+import MonthSelector from '../components/dashboard/MonthSelector'
 import { dataService } from '../services/dataService'
 import { applyTransactionFilters, createDefaultFilters, getAvailableCategories, calculateTransactionSummary, hasActiveFilters, resetFilters, TRANSACTION_TYPES, SORT_OPTIONS } from '../services/transactionFilters'
 import { formatCurrency, formatDate } from '../utils/formatters'
@@ -25,6 +27,7 @@ import { parseCsvStatement, parseOfxStatement } from '../services/statementImpor
 import '../App.css'
 
 const EMPTY_DATA = { transactions: [], categories: [], total: 0, totalPages: 0, page: 1 }
+const EMPTY_CARDS = []
 
 function Transactions({ onNavigate }) {
   const { confirm, notify } = useFeedback()
@@ -33,19 +36,23 @@ function Transactions({ onNavigate }) {
   const { month, setMonth } = useMonth()
   const [page, setPage] = useState(1)
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
-    const [result, categories] = await Promise.all([
+    const [result, categories, creditCards] = await Promise.all([
       dataService.transactions.getPage({
         page, pageSize: 50, month,
         type: filters.type === 'all' ? undefined : filters.type,
         categoryId: filters.category === 'all' ? undefined : filters.category,
+        creditCardId: !filters.creditCard || filters.creditCard === 'all' ? undefined : filters.creditCard,
         search: filters.search?.trim() || undefined
       }, { signal }),
-      dataService.categories.getAll({ signal })
+      dataService.categories.getAll({ signal }),
+      dataService.creditCards.getAll({ signal })
     ])
-    return { transactions: result.items, total: result.total, totalPages: result.totalPages, summary: result.summary, categories }
-  }, [page, month, filters.type, filters.category, filters.search])
+    return { transactions: result.items, total: result.total, totalPages: result.totalPages, summary: result.summary, categories, creditCards }
+  }, [page, month, filters.type, filters.category, filters.creditCard, filters.search])
   const transactions = data?.transactions ?? EMPTY_DATA.transactions
   const categories = data?.categories ?? EMPTY_DATA.categories
+  const creditCards = data?.creditCards ?? EMPTY_CARDS
+  const cardById = useMemo(() => new Map(creditCards.map(card => [card.id, card])), [creditCards])
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isExportModalOpen, setIsExportModalOpen] = useState(false)
   const [exportingPdf, setExportingPdf] = useState(false)
@@ -54,6 +61,7 @@ function Transactions({ onNavigate }) {
   const [selectedIds, setSelectedIds] = useState(() => new Set())
   const [isBulkDeleting, setIsBulkDeleting] = useState(false)
   const [isImportingCsv, setIsImportingCsv] = useState(false)
+  const [importCreditCardId, setImportCreditCardId] = useState('')
   const csvInputRef = useRef(null)
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
 
@@ -102,6 +110,7 @@ function Transactions({ onNavigate }) {
         month,
         type: filters.type === 'all' ? undefined : filters.type,
         categoryId: filters.category === 'all' ? undefined : filters.category,
+        creditCardId: !filters.creditCard || filters.creditCard === 'all' ? undefined : filters.creditCard,
         search: filters.search?.trim() || undefined,
         pageSize: 100
       }
@@ -185,12 +194,32 @@ function Transactions({ onNavigate }) {
         type: transaction.type,
         date: transaction.date,
         categoryId: newCategoryId || null,
+        creditCardId: transaction.creditCardId || null,
         notes: transaction.notes || ''
       })
       notify('Categoria atualizada.', { tone: 'success' })
       reload()
     } catch (err) {
       notify(err?.message || 'Não foi possível atualizar a categoria.', { tone: 'error' })
+    }
+  }
+
+  const handleInlineCreditCardChange = async (transaction, newCreditCardId) => {
+    try {
+      await dataService.transactions.update(transaction.id, {
+        description: transaction.description,
+        amount: Number(transaction.amount),
+        type: transaction.type,
+        date: transaction.date,
+        categoryId: transaction.categoryId || null,
+        creditCardId: newCreditCardId || null,
+        notes: transaction.notes || ''
+      })
+      const card = newCreditCardId ? cardById.get(newCreditCardId) : null
+      notify(card ? `Compra vinculada à fatura do cartão ${card.name}.` : 'Compra retirada da fatura do cartão.', { tone: 'success' })
+      reload()
+    } catch (err) {
+      notify(err?.message || 'Não foi possível atualizar o cartão.', { tone: 'error' })
     }
   }
 
@@ -265,6 +294,7 @@ function Transactions({ onNavigate }) {
           amount: Math.abs(row.amount),
           type,
           categoryId: defaultCat.id,
+          creditCardId: type === 'expense' ? importCreditCardId || null : null,
           date: row.date,
           notes: `Importado via ${extension}${row.reference ? ` · FITID ${row.reference}` : ''}`
         })
@@ -333,15 +363,12 @@ function Transactions({ onNavigate }) {
         </div>
         <div className="page-header-actions">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <label htmlFor="transaction-month" className="filter-label">Período</label>
-            <input
-              id="transaction-month"
-              type="month"
-              value={month}
-              onChange={(e) => updateFilter('monthYear', e.target.value)}
-              className="form-select"
-              style={{ width: 'auto', minWidth: '180px' }}
-              aria-label="Selecionar mês das movimentações"
+            <span className="filter-label">Período</span>
+            <MonthSelector
+              month={month}
+              onChange={value => updateFilter('monthYear', value)}
+              ariaLabel="Selecionar mês das movimentações"
+              className="month-selector-popover-left"
             />
           </div>
           <input
@@ -351,6 +378,22 @@ function Transactions({ onNavigate }) {
             style={{ display: 'none' }}
             onChange={handleCsvFileChange}
           />
+          {creditCards.length > 0 && (
+            <select
+              className="form-select"
+              style={{ width: 'auto', minWidth: '170px' }}
+              value={importCreditCardId}
+              onChange={event => setImportCreditCardId(event.target.value)}
+              disabled={isImportingCsv}
+              aria-label="Cartão das despesas importadas da planilha"
+              title="Cartão ao qual as despesas importadas serão vinculadas (entram na fatura dele)"
+            >
+              <option value="">Planilha: despesas sem cartão</option>
+              {creditCards.map(card => (
+                <option key={card.id} value={card.id}>Planilha no cartão {getCardShortLabel(card)}</option>
+              ))}
+            </select>
+          )}
           <Button
             variant="secondary"
             size="sm"
@@ -382,7 +425,7 @@ function Transactions({ onNavigate }) {
             <FileText size={15} aria-hidden="true" />
             Baixar PDF
           </Button>
-          <Button variant="primary" onClick={() => handleOpenModal()}>
+          <Button variant="primary" onClick={() => handleOpenModal()} data-tour="new-transaction">
             Nova movimentação
           </Button>
         </div>
@@ -438,6 +481,22 @@ function Transactions({ onNavigate }) {
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="filter-group filter-group-select" data-tour="transaction-card-filter">
+            <label className="filter-label" htmlFor="transaction-card-filter">Cartão</label>
+            <select
+              id="transaction-card-filter"
+              value={filters.creditCard || 'all'}
+              onChange={(e) => updateFilter('creditCard', e.target.value)}
+              className="form-select"
+            >
+              <option value="all">Todos</option>
+              <option value="none">Sem cartão</option>
+              {creditCards.map(card => (
+                <option key={card.id} value={card.id}>{getCardShortLabel(card)}</option>
               ))}
             </select>
           </div>
@@ -675,6 +734,23 @@ function Transactions({ onNavigate }) {
                               {transaction.notes}
                             </span>
                           )}
+                          {transaction.type === 'expense' && creditCards.length > 0 && (
+                            <span className="transaction-card-inline">
+                              <CreditCard size={13} aria-hidden="true" />
+                              <select
+                                className="form-select transaction-card-select"
+                                value={transaction.creditCardId || ''}
+                                onChange={(e) => handleInlineCreditCardChange(transaction, e.target.value)}
+                                aria-label={`Cartão de ${transaction.description}`}
+                                title="Cartão em que esta compra foi feita (entra na fatura dele)"
+                              >
+                                <option value="">Sem cartão</option>
+                                {creditCards.map(card => (
+                                  <option key={card.id} value={card.id}>{getCardShortLabel(card)}</option>
+                                ))}
+                              </select>
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td>
@@ -776,6 +852,22 @@ function Transactions({ onNavigate }) {
                     </select>
                   </label>
                   <TypeBadge type={transaction.type} />
+                  {transaction.type === 'expense' && creditCards.length > 0 && (
+                    <label className="transaction-mobile-category">
+                      <span>Cartão</span>
+                      <select
+                        className="form-select"
+                        value={transaction.creditCardId || ''}
+                        onChange={event => handleInlineCreditCardChange(transaction, event.target.value)}
+                        aria-label={`Cartão de ${transaction.description}`}
+                      >
+                        <option value="">Sem cartão</option>
+                        {creditCards.map(card => (
+                          <option key={card.id} value={card.id}>{getCardShortLabel(card)}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                 </div>
                 <div className="transaction-mobile-actions">
                   <Button variant="ghost" size="sm" onClick={() => setAttachmentsTransaction(transaction)} aria-label={`Anexos de ${transaction.description}`}><Paperclip size={15} aria-hidden="true" /> Anexos</Button>
@@ -801,6 +893,7 @@ function Transactions({ onNavigate }) {
         key={`${isModalOpen ? 'open' : 'closed'}-${editingTransaction?.id || 'new'}`}
         isOpen={isModalOpen}
         onClose={handleCloseModal}
+        onNavigateToCards={() => { handleCloseModal(); onNavigate?.('credit-card-invoices') }}
         transaction={editingTransaction}
         onSaved={(saved) => {
           if (saved?.date) setMonth(saved.date.slice(0, 7))

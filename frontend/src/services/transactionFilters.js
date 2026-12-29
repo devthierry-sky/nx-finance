@@ -25,6 +25,7 @@ export const createDefaultFilters = () => ({
   monthYear: getCurrentMonthYear(),
   type: 'all',
   category: 'all',
+  creditCard: 'all',
   search: '',
   sortBy: 'date',
   sortOrder: 'desc',
@@ -59,6 +60,13 @@ export function applyTransactionFilters(transactions, filters, categories = []) 
   // 3. Category filter
   if (filters.category && filters.category !== 'all') {
     result = result.filter(t => t.categoryId === filters.category)
+  }
+
+  // 3b. Credit card filter ('all' = todos, 'none' = só sem cartão, senão o id)
+  if (filters.creditCard && filters.creditCard !== 'all') {
+    result = filters.creditCard === 'none'
+      ? result.filter(t => !t.creditCardId)
+      : result.filter(t => t.creditCardId === filters.creditCard)
   }
 
   // 4. Search query (description, notes, category name)
@@ -167,6 +175,7 @@ export function hasActiveFilters(filters) {
   return (
     filters.type !== 'all' ||
     filters.category !== 'all' ||
+    (filters.creditCard && filters.creditCard !== 'all') ||
     (filters.search && filters.search.trim()) ||
     filters.valueRange.min !== '' ||
     filters.valueRange.max !== '' ||

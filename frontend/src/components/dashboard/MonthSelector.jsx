@@ -13,7 +13,7 @@ function parseMonth(month) {
   return { year: Number(match[1]), monthIndex: Number(match[2]) - 1 }
 }
 
-function MonthSelector({ month, onChange }) {
+function MonthSelector({ month, onChange, min = '', max = '', ariaLabel, className = '' }) {
   const currentMonth = getCurrentMonthYear()
   const { year: selectedYear, monthIndex: selectedMonthIndex } = parseMonth(month)
   const [open, setOpen] = useState(false)
@@ -84,7 +84,7 @@ function MonthSelector({ month, onChange }) {
 
   return (
     <div
-      className={`month-selector ${open ? 'is-open' : ''}`.trim()}
+      className={`month-selector ${className} ${open ? 'is-open' : ''}`.trim()}
       ref={containerRef}
       onKeyDown={handleContainerKeyDown}
     >
@@ -96,7 +96,7 @@ function MonthSelector({ month, onChange }) {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={dialogId}
-        aria-label={`Seletor de mês e ano. Período atual: ${triggerLabel}`}
+        aria-label={ariaLabel || `Seletor de mês e ano. Período atual: ${triggerLabel}`}
       >
         <span>{triggerLabel}</span>
         <span className="month-chevron" aria-hidden="true"></span>
@@ -143,10 +143,12 @@ function MonthSelector({ month, onChange }) {
               const value = `${visibleYear}-${String(index + 1).padStart(2, '0')}`
               const isSelected = value === month
               const isCurrent = value === currentMonth
+              const isDisabled = Boolean((min && value < min) || (max && value > max))
               return (
                 <button
                   key={value}
                   type="button"
+                  disabled={isDisabled}
                   ref={(node) => { monthRefs.current[index] = node }}
                   className={isSelected ? 'selected' : ''}
                   aria-pressed={isSelected}

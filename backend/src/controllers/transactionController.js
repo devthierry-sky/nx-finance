@@ -60,7 +60,7 @@ export function handleError(error, res, action) {
   }
 
   if (error.message === 'INVALID_CREDIT_CARD') {
-    return res.status(400).json({ error: 'Cartão inexistente ou não pertence à conta.' })
+    return res.status(400).json({ error: 'Cartão inexistente, de outra conta, ou usado em movimentação que não é despesa.' })
   }
 
   if (error.message === 'INVALID_RECURRING_LINK') {

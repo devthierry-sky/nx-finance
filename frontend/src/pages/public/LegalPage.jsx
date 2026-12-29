@@ -7,7 +7,7 @@ import '../../App.css'
 const CONTENT = {
   termos: {
     title: 'Termos de Uso',
-    lastUpdated: 'Última atualização: 27/12/2026',
+    lastUpdated: 'Última atualização: 28/12/2026',
     sections: [
       {
         title: '1. Aceitação dos termos',
@@ -24,7 +24,7 @@ const CONTENT = {
       {
         title: '3. Dados financeiros',
         paragraphs: [
-          'Seus dados financeiros são armazenados em nosso banco de dados PostgreSQL e são de sua exclusiva propriedade. Não compartilhamos seus dados com terceiros, exceto quando necessário para operar o serviço (ex.: provedor de autenticação OIDC, provedor de cotações de mercado).'
+          'Os dados da conta e os dados financeiros que você registra são armazenados para operar o serviço e permanecem vinculados à sua conta. Comprovantes anexados a movimentações são armazenados no ambiente do serviço e podem ser acessados por você enquanto a conta e o arquivo existirem.'
         ]
       },
       {
@@ -48,19 +48,19 @@ const CONTENT = {
       {
         title: '7. Contato',
         paragraphs: [
-          'Para dúvidas sobre estes termos, entre em contato pelo e-mail disponível na página de suporte.'
+          'Para dúvidas sobre estes termos, fale com o suporte pelo e-mail Suporte@nxsystems.com.'
         ]
       }
     ]
   },
   privacidade: {
     title: 'Política de Privacidade',
-    lastUpdated: 'Última atualização: 27/12/2026',
+    lastUpdated: 'Última atualização: 28/12/2026',
     sections: [
       {
         title: '1. Dados que coletamos',
         paragraphs: [
-          'Coletamos o e-mail e a senha (armazenada apenas como hash) que você fornece ao se cadastrar — ou os dados básicos do provedor de login quando aplicável — e os dados financeiros que você insere no aplicativo (movimentações, orçamentos, metas, investimentos, contas recorrentes).'
+          'Coletamos o e-mail e a senha (armazenada como hash) usados no cadastro, dados básicos do provedor de login quando você escolhe Google, os dados financeiros que registra (movimentações, cartões, orçamentos, metas, investimentos e contas recorrentes), os comprovantes que anexa e dados técnicos necessários para segurança e operação.'
         ]
       },
       {
@@ -72,32 +72,32 @@ const CONTENT = {
       {
         title: '3. Compartilhamento de dados',
         paragraphs: [
-          'Não vendemos nem compartilhamos seus dados pessoais ou financeiros com terceiros. Os únicos processadores externos são o provedor de autenticação (OIDC) e provedores de cotações de mercado (brapi, BCB), que recebem apenas dados estritamente necessários.'
+          'Não vendemos seus dados. Podemos usar operadores para hospedagem e banco de dados, envio de e-mails transacionais (Resend), autenticação Google quando escolhida, cotação de ativos (brapi e fontes públicas do Banco Central) e processamento de pagamentos (Stripe, quando habilitado). O uso de armazenamento externo para backups ou comprovantes depende da configuração do serviço. Esses operadores recebem somente os dados necessários à função contratada, conforme suas configurações e políticas.'
         ]
       },
       {
         title: '4. Seus direitos (LGPD)',
         paragraphs: [
-          'Você tem direito a acessar, corrigir, excluir e portar seus dados a qualquer momento. Use a seção de privacidade no aplicativo ou entre em contato conosco.'
+          'Você pode solicitar confirmação e acesso aos seus dados, correção, informação sobre compartilhamentos, portabilidade quando aplicável e eliminação nos casos previstos em lei. Use os controles de Privacidade no aplicativo ou escreva para Suporte@nxsystems.com.'
         ]
       },
       {
         title: '5. Retenção',
         paragraphs: [
-          'Mantemos seus dados enquanto sua conta estiver ativa. Ao excluir sua conta, seus dados financeiros são removidos de acordo com nossa política de retenção.'
+          'Mantemos os dados da conta enquanto ela estiver ativa ou pelo período necessário para prestar o serviço e cumprir obrigações legais. Ao excluir a conta, os registros ativos e arquivos locais associados são removidos; cópias de segurança podem permanecer até o fim do ciclo de retenção e cópias em operadores externos podem seguir a política configurada para esses serviços. O prazo operacional deve ser informado antes da abertura pública.'
         ]
       },
       {
         title: '6. Contato',
         paragraphs: [
-          'Para exercer seus direitos ou dúvidas sobre privacidade, entre em contato pelo e-mail de suporte.'
+          'Para exercer seus direitos ou tirar dúvidas sobre privacidade, escreva para Suporte@nxsystems.com. Inclua informação suficiente para identificarmos a conta; nunca envie sua senha.'
         ]
       }
     ]
   },
   lgpd: {
     title: 'Direitos do Titular (LGPD)',
-    lastUpdated: 'Última atualização: 27/12/2026',
+    lastUpdated: 'Última atualização: 28/12/2026',
     sections: [
       {
         title: 'Seus direitos',
@@ -125,13 +125,13 @@ const CONTENT = {
       {
         title: 'Encarregado (DPO)',
         paragraphs: [
-          'O encarregado pela proteção de dados pode ser contatado pelo e-mail de suporte disponível no rodapé do aplicativo.'
+          'Para solicitações relacionadas à proteção de dados, use Suporte@nxsystems.com. A identidade e a eventual designação formal de encarregado devem ser confirmadas pelo controlador antes do lançamento público.'
         ]
       },
       {
         title: 'Prazos',
         paragraphs: [
-          'Respondemos a solicitações de titulares em até 15 dias, conforme a LGPD.'
+          'A confirmação da existência de tratamento e o acesso simplificado são atendidos imediatamente quando possível. Declarações completas seguem os prazos legais aplicáveis, que podem chegar a 15 dias para as hipóteses previstas na LGPD.'
         ]
       }
     ]
@@ -185,7 +185,7 @@ export function LegalPage({ type }) {
             })}
 
             <div className="legal-footer-note">
-              Este documento é informativo e não substitui aconselhamento jurídico. Consulte um advogado para questões específicas.
+              Dúvidas sobre esta página? <a href="mailto:Suporte@nxsystems.com">Suporte@nxsystems.com</a>. O texto deve ser revisado pelo responsável jurídico antes do lançamento público.
             </div>
           </article>
         </div>

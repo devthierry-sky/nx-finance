@@ -10,6 +10,7 @@ const paginationSchema = z.object({
   toMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
   type: z.enum(['income', 'expense', 'investment']).optional(),
   categoryId: z.string().uuid().optional(),
+  creditCardId: z.union([z.string().uuid(), z.literal('none')]).optional(),
   search: z.string().trim().max(100).optional()
 })
 
@@ -30,6 +31,7 @@ export function parseTransactionPagination(query) {
     ...(query.toMonth !== undefined ? { toMonth: query.toMonth } : {}),
     ...(query.type !== undefined ? { type: query.type } : {}),
     ...(query.categoryId !== undefined ? { categoryId: query.categoryId } : {}),
+    ...(query.creditCardId !== undefined ? { creditCardId: query.creditCardId } : {}),
     ...(query.search !== undefined ? { search: query.search } : {})
   }
   const result = paginationSchema.safeParse(input)

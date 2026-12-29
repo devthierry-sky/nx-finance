@@ -5,6 +5,7 @@ import {
   CalendarClock,
   CreditCard,
   FileText,
+  GraduationCap,
   LayoutDashboard,
   LogOut,
   Search,
@@ -130,7 +131,7 @@ export function Sidebar({ activePage, onNavigate, collapsed = false, mobileOpen 
         )}
       </button>
 
-      <nav className="sidebar-nav" aria-label="Menu principal">
+      <nav className="sidebar-nav" aria-label="Menu principal" data-tour="sidebar-menu">
         <ul>
           {menuItems.map((item) => {
             const IconComponent = iconComponents[item.icon]
@@ -162,6 +163,21 @@ export function Sidebar({ activePage, onNavigate, collapsed = false, mobileOpen 
       </nav>
 
       <div className="sidebar-footer">
+        <Tooltip content="Tutorial interativo" position="right" disabled={!collapsed}>
+          <button
+            type="button"
+            className="sidebar-tutorial-button"
+            data-tour="tutorial-button"
+            onClick={() => {
+              onMobileClose?.()
+              window.dispatchEvent(new CustomEvent('monevo:command', { detail: { id: 'open-tutorial' } }))
+            }}
+            aria-label="Abrir tutorial interativo do aplicativo"
+          >
+            <GraduationCap size={18} strokeWidth={2} aria-hidden="true" />
+            {!collapsed && <span>Tutorial interativo</span>}
+          </button>
+        </Tooltip>
         <div
           style={{
             display: 'flex',

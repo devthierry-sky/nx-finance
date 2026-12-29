@@ -29,6 +29,14 @@ export function assertAuthConfig(env = process.env) {
   if (!['required', 'legacy_local'].includes(mode)) throw new Error('AUTH_MODE inválido.')
   if (mode === 'legacy_local' && env.NODE_ENV === 'production') throw new Error('AUTH_MODE=legacy_local é proibido em produção.')
   if (mode === 'legacy_local' && !UUID.test(env.LEGACY_LOCAL_USER_ID || '')) throw new Error('LEGACY_LOCAL_USER_ID inválido para AUTH_MODE=legacy_local.')
+  if (env.NODE_ENV === 'production') {
+    assertHttpsOrigin('APP_ORIGIN', env.APP_ORIGIN || '')
+    const corsOrigins = (env.CORS_ORIGINS || '').split(',').map(origin => origin.trim()).filter(Boolean)
+    if (!corsOrigins.includes(env.APP_ORIGIN)) {
+      throw new Error('CORS_ORIGINS must include APP_ORIGIN in production.')
+    }
+    for (const origin of corsOrigins) assertHttpsOrigin('CORS_ORIGINS entry', origin)
+  }
   const oidcConfigured = Boolean(env.OIDC_ISSUER || env.OIDC_CLIENT_ID || env.OIDC_CLIENT_SECRET)
   if (env.NODE_ENV === 'production' && oidcConfigured) {
     if (!env.OIDC_ISSUER || !env.OIDC_CLIENT_ID) throw new Error('OIDC_ISSUER and OIDC_CLIENT_ID are required when OIDC is configured.')

@@ -480,7 +480,7 @@ function Categories() {
           <p className="page-header-subtitle">Gerencie suas categorias de receitas, despesas e investimentos</p>
         </div>
         <div className="page-header-actions">
-          <Button variant="primary" onClick={() => handleOpenModal()}>
+          <Button variant="primary" onClick={() => handleOpenModal()} data-tour="new-category">
             Nova categoria
           </Button>
         </div>
@@ -708,7 +708,7 @@ function Categories() {
             </div> : <p className="form-hint">Nenhum ícone encontrado. Tente outro nome.</p>}
           </div>
           <div className="card-footer">
-            <Button variant="secondary" type="button" onClick={handleCloseModal}>
+            <Button variant="secondary" type="button" onClick={handleCloseModal} data-tour="category-cancel">
               Cancelar
             </Button>
             <Button variant="primary" type="submit" loading={isSaving}>

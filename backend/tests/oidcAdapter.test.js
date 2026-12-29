@@ -92,12 +92,14 @@ test('OIDC transaction cookie requires a production secret and detects tampering
   assert.equal(deserializeOidcTx(`${cookie}x`, env), null)
 })
 
-test('production OIDC requires API origin and a strong state secret; secure cookies use a valid separator', () => {
-  const base = { NODE_ENV: 'production', AUTH_MODE: 'required', OIDC_ISSUER: issuer, OIDC_CLIENT_ID: clientId }
+test('production requires HTTPS app/CORS origins; OIDC requires its API origin and a strong state secret', () => {
+  const base = { NODE_ENV: 'production', AUTH_MODE: 'required', APP_ORIGIN: 'https://app.example', CORS_ORIGINS: 'https://app.example', OIDC_ISSUER: issuer, OIDC_CLIENT_ID: clientId }
+  assert.throws(() => assertAuthConfig({ ...base, APP_ORIGIN: '' }), /APP_ORIGIN/)
+  assert.throws(() => assertAuthConfig({ ...base, CORS_ORIGINS: 'https://other.example' }), /CORS_ORIGINS/)
+  assert.throws(() => assertAuthConfig({ ...base, CORS_ORIGINS: 'https://app.example,http://other.example' }), /CORS_ORIGINS entry/)
   assert.throws(() => assertAuthConfig(base), /API_ORIGIN/)
   assert.throws(() => assertAuthConfig({ ...base, API_ORIGIN: 'https://api.example' }), /OIDC_STATE_SECRET/)
-  assert.throws(() => assertAuthConfig({ ...base, API_ORIGIN: 'https://api.example', OIDC_STATE_SECRET: 's'.repeat(32), APP_ORIGIN: 'http://app.example' }), /APP_ORIGIN/)
-  assert.throws(() => assertAuthConfig({ ...base, API_ORIGIN: 'https://api.example/path', OIDC_STATE_SECRET: 's'.repeat(32), APP_ORIGIN: 'https://app.example' }), /API_ORIGIN/)
-  assert.equal(assertAuthConfig({ ...base, APP_ORIGIN: 'https://app.example', API_ORIGIN: 'https://api.example', OIDC_STATE_SECRET: 's'.repeat(32) }), 'required')
+  assert.throws(() => assertAuthConfig({ ...base, API_ORIGIN: 'https://api.example/path', OIDC_STATE_SECRET: 's'.repeat(32) }), /API_ORIGIN/)
+  assert.equal(assertAuthConfig({ ...base, API_ORIGIN: 'https://api.example', OIDC_STATE_SECRET: 's'.repeat(32) }), 'required')
   assert.match(sessionCookie('token', new Date(Date.now() + 1000), { NODE_ENV: 'production' }), /; Secure;/)
 })

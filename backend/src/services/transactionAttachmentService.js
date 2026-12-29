@@ -33,9 +33,10 @@ function safeOriginalName(name) {
   return (normalized || 'anexo').slice(0, 180)
 }
 
-function storagePath(userId, storageKey) {
-  const resolved = path.resolve(STORAGE_ROOT, userId, storageKey)
-  if (!resolved.startsWith(`${path.resolve(STORAGE_ROOT, userId)}${path.sep}`)) throw new AttachmentError('Anexo inválido.', 400)
+function storagePath(userId, storageKey, storageRoot = STORAGE_ROOT) {
+  const userRoot = path.resolve(storageRoot, userId)
+  const resolved = path.resolve(userRoot, storageKey)
+  if (!resolved.startsWith(`${userRoot}${path.sep}`)) throw new AttachmentError('Anexo inválido.', 400)
   return resolved
 }
 
@@ -107,6 +108,45 @@ export async function getStoredAttachmentKeys(userId, { transactionId, db = pris
 
 export async function removeStoredAttachmentFiles(userId, storageKeys = []) {
   await Promise.all(storageKeys.map(key => unlink(storagePath(userId, key)).catch(() => {})))
+}
+
+export async function exportAttachmentsForBackup(userId, db = prisma) {
+  const rows = await db.transactionAttachment.findMany({
+    where: { userId },
+    select: { storageKey: true, byteSize: true, mimeType: true }
+  })
+  return Promise.all(rows.map(async row => ({
+    storageKey: row.storageKey,
+    byteSize: row.byteSize,
+    mimeType: row.mimeType,
+    data: (await readFile(storagePath(userId, row.storageKey))).toString('base64')
+  })))
+}
+
+export async function restoreAttachmentsFromBackup(userId, items, { db = prisma, storageRoot = STORAGE_ROOT } = {}) {
+  if (!Array.isArray(items)) throw new TypeError('Attachment backup payload is invalid.')
+  const rows = await db.transactionAttachment.findMany({
+    where: { userId },
+    select: { storageKey: true, byteSize: true, mimeType: true }
+  })
+  const itemByKey = new Map(items.map(item => [item.storageKey, item]))
+  if (itemByKey.size !== items.length || rows.length !== items.length) {
+    throw new Error('Attachment metadata and encrypted media backup do not match.')
+  }
+  for (const row of rows) {
+    const item = itemByKey.get(row.storageKey)
+    if (!item || item.byteSize !== row.byteSize || item.mimeType !== row.mimeType || typeof item.data !== 'string') {
+      throw new Error('Attachment metadata and encrypted media backup do not match.')
+    }
+    const bytes = Buffer.from(item.data, 'base64')
+    if (bytes.length !== row.byteSize || detectMime(bytes) !== row.mimeType) {
+      throw new Error('Attachment bytes failed integrity checks during restore.')
+    }
+    const target = storagePath(userId, row.storageKey, storageRoot)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, bytes, { flag: 'w', mode: 0o600 })
+  }
+  return rows.length
 }
 
 export const transactionAttachmentInternals = { MAX_BYTES, MAX_USER_BYTES, MAX_PER_TRANSACTION, detectMime, safeOriginalName, storagePath }

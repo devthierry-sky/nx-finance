@@ -70,6 +70,7 @@ model User {
   creditCards     CreditCard[]
   creditCardInvoices CreditCardInvoice[]
   transactionAttachments TransactionAttachment[]
+  tutorialSeenAt DateTime?
   totpSecretEncrypted String?
   totpEnabledAt DateTime?
   totpLastUsedStep BigInt?

@@ -39,7 +39,7 @@ function PageContent({ activePage, onNavigate }) {
       page = <FutureBillsPage onNavigate={onNavigate} />
       break
     case 'credit-card-invoices':
-      page = <CreditCardInvoicesPage />
+      page = <CreditCardInvoicesPage onNavigate={onNavigate} />
       break
     case 'settings':
       page = <Settings />

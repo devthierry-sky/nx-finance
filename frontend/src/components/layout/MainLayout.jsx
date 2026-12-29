@@ -1,6 +1,7 @@
 ﻿import { useEffect, useRef, useState } from 'react'
 import { Bell, X, Download } from 'lucide-react'
 import { Sidebar } from './Sidebar'
+import { GuidedTour } from '../tour/GuidedTour'
 import { Button, CommandPalette, HelpModal, MenuCloseIcon } from '../common'
 import { useValueVisibility } from '../../context/valueVisibility'
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts'
@@ -243,6 +244,14 @@ export function MainLayout({ children, activePage, onNavigate }) {
       <HelpModal
         isOpen={helpOpen}
         onClose={() => setHelpOpen(false)}
+      />
+
+      <GuidedTour
+        activePage={activePage}
+        onNavigate={(page) => {
+          onNavigate(page)
+          setMobileSidebarOpen(false)
+        }}
       />
     </div>
   )

@@ -44,6 +44,10 @@ function assertRecurringLink(data) {
   if (data.investmentId && data.type !== 'investment') {
     throw new Error('INVALID_INVESTMENT')
   }
+
+  if (data.creditCardId && data.type !== 'expense') {
+    throw new Error('INVALID_CREDIT_CARD')
+  }
 }
 
 function occurrenceDate(data) {
@@ -142,11 +146,12 @@ function transactionData(data) {
 export async function getAllTransactions(actor, pagination = null, db = prisma) {
   assertActor(actor)
   if (pagination) {
-    const { page, pageSize, month, fromMonth, toMonth, type, categoryId, search } = pagination
+    const { page, pageSize, month, fromMonth, toMonth, type, categoryId, creditCardId, search } = pagination
     const skip = (page - 1) * pageSize
     const where = ownerWhere(actor, {
       ...(type ? { type } : {}),
       ...(categoryId ? { categoryId } : {}),
+      ...(creditCardId === 'none' ? { creditCardId: null } : creditCardId ? { creditCardId } : {}),
       ...(search ? { OR: [
         { description: { contains: search, mode: 'insensitive' } },
         { notes: { contains: search, mode: 'insensitive' } },

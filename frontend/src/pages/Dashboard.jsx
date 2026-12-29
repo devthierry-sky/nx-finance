@@ -606,6 +606,7 @@ function Dashboard({ onNavigate }) {
         isOpen={isTransactionModalOpen}
         onClose={() => setIsTransactionModalOpen(false)}
         onSaved={handleTransactionSaved}
+        onNavigateToCards={() => { setIsTransactionModalOpen(false); onNavigate?.('credit-card-invoices') }}
       />
     </div>
   )

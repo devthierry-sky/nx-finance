@@ -16,7 +16,6 @@ import {
 } from '../../services/backupService'
 import { readPreferences, savePreferences, applyUiPreferences } from '../../services/preferences'
 import { apiClient } from '../../services/api/apiClient.js'
-import CreditCardInvoices from '../../components/settings/CreditCardInvoices'
 import { useSession } from '../../context/sessionState.js'
 import {
   Button,
@@ -247,11 +246,7 @@ function Settings() {
   const [deletingAccount, setDeletingAccount] = useState(false)
   const [accountSessions, setAccountSessions] = useState([])
   const [auditEvents, setAuditEvents] = useState([])
-  const [creditCards, setCreditCards] = useState([])
-  const [creditCardInvoices, setCreditCardInvoices] = useState([])
-  const [cardDraft, setCardDraft] = useState({ name: '', brand: '', lastFour: '', creditLimit: '', closingDay: '1', dueDay: '10' })
   const [accountToolsLoading, setAccountToolsLoading] = useState(true)
-  const [savingCard, setSavingCard] = useState(false)
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(Boolean(user?.twoFactorEnabled))
   const [totpEnrollment, setTotpEnrollment] = useState(null)
   const [totpCode, setTotpCode] = useState('')
@@ -293,18 +288,14 @@ function Settings() {
 
   const reloadAccountTools = useCallback(async () => {
     try {
-      const [sessions, cards, events, invoices] = await Promise.all([
+      const [sessions, events] = await Promise.all([
         apiClient.get('/auth/sessions'),
-        apiClient.get('/credit-cards'),
-        apiClient.get('/audit-events'),
-        apiClient.get('/credit-cards/invoices')
+        apiClient.get('/audit-events')
       ])
       setAccountSessions(Array.isArray(sessions) ? sessions : [])
-      setCreditCards(Array.isArray(cards) ? cards : [])
       setAuditEvents(Array.isArray(events) ? events : [])
-      setCreditCardInvoices(Array.isArray(invoices) ? invoices : [])
     } catch (error) {
-      notify(error?.message || 'Não foi possível carregar cartões e sessões.', { tone: 'error' })
+      notify(error?.message || 'Não foi possível carregar sessões e histórico.', { tone: 'error' })
     } finally { setAccountToolsLoading(false) }
   }, [notify])
 
@@ -312,42 +303,6 @@ function Settings() {
     const timer = window.setTimeout(() => { void reloadAccountTools() }, 0)
     return () => window.clearTimeout(timer)
   }, [reloadAccountTools])
-
-  const saveCreditCard = async event => {
-    event.preventDefault()
-    setSavingCard(true)
-    try {
-      const card = await apiClient.post('/credit-cards', {
-        ...cardDraft,
-        lastFour: cardDraft.lastFour || null,
-        creditLimit: cardDraft.creditLimit === '' ? null : Number(cardDraft.creditLimit),
-        closingDay: Number(cardDraft.closingDay), dueDay: Number(cardDraft.dueDay)
-      })
-      setCreditCards(current => [...current, card])
-      void reloadAccountTools()
-      setCardDraft({ name: '', brand: '', lastFour: '', creditLimit: '', closingDay: '1', dueDay: '10' })
-      notify('Cartão cadastrado.')
-    } catch (error) { notify(error?.message || 'Não foi possível cadastrar o cartão.', { tone: 'error' }) }
-    finally { setSavingCard(false) }
-  }
-
-  const removeCreditCard = async id => {
-    try {
-      await apiClient.delete(`/credit-cards/${id}`)
-      setCreditCards(current => current.filter(card => card.id !== id))
-    } catch (error) { notify(error?.message || 'Não foi possível remover o cartão.', { tone: 'error' }) }
-  }
-
-  const toggleInvoicePaid = async invoice => {
-    const paid = invoice.status !== 'paid'
-    try {
-      await apiClient.patch(`/credit-cards/invoices/${invoice.creditCardId}/${invoice.periodEnd}/payment`, { paid })
-      const [invoices, events] = await Promise.all([apiClient.get('/credit-cards/invoices'), apiClient.get('/audit-events')])
-      setCreditCardInvoices(Array.isArray(invoices) ? invoices : [])
-      setAuditEvents(Array.isArray(events) ? events : [])
-      notify(paid ? 'Fatura marcada como paga.' : 'Fatura voltou para pendente.')
-    } catch (error) { notify(error?.message || 'Não foi possível atualizar a fatura.', { tone: 'error' }) }
-  }
 
   const revokeAccountSession = async id => {
     try {
@@ -684,33 +639,6 @@ function Settings() {
                 {!subscription && <Button variant="secondary" onClick={() => window.location.assign('/planos')}>Ver planos</Button>}
               </div>
             )}
-          </CardContent>
-        </Card>
-      </section>
-
-      <section className="section" id="settings-cards">
-        <Card className="settings-card">
-          <div className="card-header"><h3 className="card-title">Cartões de crédito</h3></div>
-          <CardContent>
-            <p className="form-hint" style={{ marginTop: 0 }}>Cadastre fechamento e vencimento para organizar seus cartões. Não informe o número completo nem o CVV.</p>
-            <form onSubmit={saveCreditCard} className="credit-card-form">
-              <Input label="Nome" required value={cardDraft.name} onChange={e => setCardDraft({ ...cardDraft, name: e.target.value })} placeholder="Ex.: Nubank" />
-              <Input label="Bandeira" value={cardDraft.brand} onChange={e => setCardDraft({ ...cardDraft, brand: e.target.value })} placeholder="Visa" />
-              <Input label="Últimos 4 dígitos" inputMode="numeric" maxLength={4} value={cardDraft.lastFour} onChange={e => setCardDraft({ ...cardDraft, lastFour: e.target.value.replace(/\D/g, '').slice(0, 4) })} />
-              <Input label="Limite (R$)" type="number" min="0" step="0.01" value={cardDraft.creditLimit} onChange={e => setCardDraft({ ...cardDraft, creditLimit: e.target.value })} />
-              <Input label="Fecha no dia" type="number" min="1" max="31" required value={cardDraft.closingDay} onChange={e => setCardDraft({ ...cardDraft, closingDay: e.target.value })} />
-              <Input label="Vence no dia" type="number" min="1" max="31" required value={cardDraft.dueDay} onChange={e => setCardDraft({ ...cardDraft, dueDay: e.target.value })} />
-              <Button variant="primary" type="submit" loading={savingCard}>Adicionar cartão</Button>
-            </form>
-            {accountToolsLoading ? <p className="form-hint">Carregando…</p> : creditCards.length === 0 ? <p className="form-hint">Nenhum cartão cadastrado.</p> : (
-              <div className="settings-list">
-                {creditCards.map(card => <div key={card.id} className="settings-list-row">
-                  <span><strong>{card.name}</strong>{card.lastFour ? ` •••• ${card.lastFour}` : ''} — fecha dia {card.closingDay}, vence dia {card.dueDay}{card.creditLimit != null ? ` — limite R$ ${Number(card.creditLimit).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : ''}</span>
-                  <Button variant="ghost" size="sm" onClick={() => removeCreditCard(card.id)}>Remover</Button>
-                </div>)}
-              </div>
-            )}
-            <CreditCardInvoices invoices={creditCardInvoices} loading={accountToolsLoading} onTogglePaid={toggleInvoicePaid} />
           </CardContent>
         </Card>
       </section>

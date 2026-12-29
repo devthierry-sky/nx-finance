@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addAttachment, AttachmentError, transactionAttachmentInternals } from '../src/services/transactionAttachmentService.js'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { addAttachment, AttachmentError, restoreAttachmentsFromBackup, transactionAttachmentInternals } from '../src/services/transactionAttachmentService.js'
 
 test('attachments validate file signatures instead of trusting extensions', () => {
   assert.equal(transactionAttachmentInternals.detectMime(Buffer.from('%PDF-1.7\n')), 'application/pdf')
@@ -34,4 +37,22 @@ test('attachment upload enforces per-transaction and per-user quotas before writ
     addAttachment('user-1', 'transaction-1', pdf, 'receipt.pdf', attachmentDb({ userBytes: 250 * 1024 * 1024 })),
     error => error instanceof AttachmentError && error.status === 413
   )
+})
+
+test('restore writes encrypted-backup payload bytes into an isolated storage root and verifies signatures', async () => {
+  const storageRoot = await mkdtemp(join(tmpdir(), 'monevo-restore-media-'))
+  const bytes = Buffer.from('%PDF-1.7\\n')
+  const row = { storageKey: 'fixture.pdf', byteSize: bytes.length, mimeType: 'application/pdf' }
+  const db = { transactionAttachment: { findMany: async () => [row] } }
+  try {
+    const restored = await restoreAttachmentsFromBackup('test-user', [{ ...row, data: bytes.toString('base64') }], { db, storageRoot })
+    assert.equal(restored, 1)
+    assert.deepEqual(await readFile(join(storageRoot, 'test-user', row.storageKey)), bytes)
+    await assert.rejects(
+      restoreAttachmentsFromBackup('test-user', [{ ...row, data: Buffer.from('bad').toString('base64') }], { db, storageRoot }),
+      /integrity checks/
+    )
+  } finally {
+    await rm(storageRoot, { recursive: true, force: true })
+  }
 })

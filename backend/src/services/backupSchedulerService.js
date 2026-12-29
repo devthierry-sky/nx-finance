@@ -3,7 +3,9 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes }
 import { access, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { gzipSync } from 'node:zlib'
 import { exportSnapshot } from './maintenanceService.js'
+import { exportAttachmentsForBackup } from './transactionAttachmentService.js'
 import { assertActor } from '../lib/scoping.js'
 import { prisma } from '../lib/prisma.js'
 
@@ -119,12 +121,17 @@ export async function writeDailyBackup({
 
   await mkdir(userDir, { recursive: true })
 
-  const snapshot = await exportSnapshot(actor, client)
+  const snapshot = await exportSnapshot(actor, client, { includeAttachmentMetadata: true })
   const dateKey = now.toISOString().slice(0, 10)
   const file = join(userDir, `monevo-backup-${dateKey}.json.enc`)
 
   const encryptedBackup = encryptBackup(JSON.stringify({ ...snapshot, kind: 'automatic', createdAt: now.toISOString() }, null, 2))
   await writeFile(file, encryptedBackup)
+
+  const attachments = await exportAttachmentsForBackup(userId, client || prisma)
+  const attachmentsFile = join(userDir, `monevo-attachments-${dateKey}.json.gz.enc`)
+  const compressed = gzipSync(JSON.stringify({ version: 1, attachments }))
+  await writeFile(attachmentsFile, encryptBackup(compressed.toString('base64')))
 
   const cutoff = new Date(now.getTime() - retentionDays * DAY_MS)
     .toISOString()
@@ -132,7 +139,7 @@ export async function writeDailyBackup({
   let pruned = 0
 
   for (const name of await readdir(userDir)) {
-    const match = /^monevo-backup-(\d{4}-\d{2}-\d{2})\.json(?:\.enc)?$/.exec(name)
+    const match = /^monevo-(?:backup|attachments)-(\d{4}-\d{2}-\d{2})\.json(?:\.gz)?(?:\.enc)?$/.exec(name)
     if (match && match[1] < cutoff) {
       await unlink(join(userDir, name))
       pruned += 1
@@ -144,12 +151,13 @@ export async function writeDailyBackup({
     try {
       const uploaded = await uploadBackupToS3(file, { userId, dateKey })
       s3Key = uploaded.key
+      if (attachmentsFile) await uploadBackupToS3(attachmentsFile, { userId, dateKey, kind: 'attachments' })
     } catch (error) {
       logger.error({ err: error, userId }, 'Falha no espelhamento do backup (S3)')
     }
   }
 
-  return { file, pruned, userId, ...(s3Key ? { s3Key } : {}) }
+  return { file, attachmentsFile, attachmentCount: attachments.length, pruned, userId, ...(s3Key ? { s3Key } : {}) }
 }
 
 export function isS3MirrorConfigured(env = process.env) {
@@ -170,11 +178,12 @@ function hmac(key, data) {
  * ambiente; sem bucket/credenciais, nada é enviado. Falha aqui nunca
  * derruba o backup local (quem chama trata o erro).
  */
-export async function uploadBackupToS3(filePath, { userId, dateKey, env = process.env, fetchImpl = fetch, now = new Date() } = {}) {
+export async function uploadBackupToS3(filePath, { userId, dateKey, kind = 'backup', env = process.env, fetchImpl = fetch, now = new Date() } = {}) {
   const bucket = env.BACKUP_S3_BUCKET
   const region = env.BACKUP_S3_REGION || 'us-east-1'
   const endpoint = (env.BACKUP_S3_ENDPOINT || `https://s3.${region}.amazonaws.com`).replace(/\/+$/, '')
-  const key = `${userId}/monevo-backup-${dateKey}.json.enc`
+  const filename = kind === 'attachments' ? `monevo-attachments-${dateKey}.json.gz.enc` : `monevo-backup-${dateKey}.json.enc`
+  const key = `${userId}/${filename}`
 
   const body = await readFile(filePath)
   const payloadHash = sha256Hex(body)

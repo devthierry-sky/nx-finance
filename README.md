@@ -83,7 +83,7 @@ O PostgreSQL é a fonte autoritativa dos dados financeiros. Cada usuário tem se
 
 ### Backup, importação e configurações
 - Exportar, importar (mesclagem idempotente), restaurar com confirmação digitada e reset explícito — tudo no servidor, auditado por usuário.
-- Ensaio opcional de restauração em banco isolado `_test`; os anexos continuam armazenados à parte em disco local e não entram no JSON nem no espelhamento S3/R2 atual.
+- Backups automáticos cifrados incluem um sidecar comprimido com os bytes dos comprovantes; o restore de teste valida metadados/arquivos e grava em diretório isolado. O export JSON manual continua sem os bytes dos anexos.
 - Preferências de interface (limite mensal padrão, tema claro/escuro, densidade, fonte e ocultação de valores) persistidas no servidor.
 
 ### Recursos adicionais
@@ -217,7 +217,7 @@ O comando faz uma varredura rápida nos diretórios `backend/` e `frontend/`. Os
 
 ## Status
 
-**Versão estável.**
+**Estado: homologação pré-lançamento.** Consulte [`docs/preparacao-lancamento-publico.md`](docs/preparacao-lancamento-publico.md) antes de expor a aplicação a usuários externos.
 
 Autenticação multiusuário, isolamento de dados por usuário, planos com limites, recorrências, investimentos com ledger próprio, backup/importação/reset no servidor e suítes automatizadas de frontend e backend estão implementados e testados. Por padrão a API escuta apenas em `127.0.0.1`.
 

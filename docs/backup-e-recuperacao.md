@@ -6,7 +6,9 @@ O backend cria backups cifrados por usuário em `backend/backups/<userId>`. Conf
 
 O espelhamento para S3, R2 ou MinIO é opcional. Configure `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_ENDPOINT` quando necessário e credenciais `BACKUP_S3_ACCESS_KEY_ID` / `BACKUP_S3_SECRET_ACCESS_KEY` com permissão mínima para gravar e listar os objetos do bucket. Mantenha o bucket privado e habilite versionamento/retention conforme a política da equipe. Nunca coloque valores reais no repositório.
 
-Os anexos de comprovantes são armazenados localmente no backend, em `backend/uploads/receipts` por padrão. `RECEIPT_STORAGE_DIR` pode apontar para um volume persistente local. Eles não entram no JSON do backup e não são enviados para S3/R2 pelo espelhamento atual; mantenha cópia protegida desse diretório até haver uma política de backup de mídia.
+Os anexos ficam em `backend/uploads/receipts` por padrão. Em hospedagem, configure `RECEIPT_STORAGE_DIR` para um volume persistente e privado. Cada backup automático diário agora cria também `monevo-attachments-AAAA-MM-DD.json.gz.enc`, comprimido e cifrado com AES-256-GCM usando a mesma `BACKUP_ENCRYPTION_KEY`. O sidecar guarda os bytes dos comprovantes e a chave de objeto; o snapshot JSON guarda os metadados. Quando o espelhamento S3/R2 está configurado, os dois arquivos cifrados são enviados ao bucket.
+
+O export JSON manual do usuário continua sem os bytes dos comprovantes. Backups automáticos são a cópia recuperável completa. Mantenha o volume de upload persistente para servir os arquivos em operação normal e habilite S3/R2 e/ou snapshots do volume para redundância fora do servidor. A perda da `BACKUP_ENCRYPTION_KEY` impede recuperar tanto o banco quanto os comprovantes.
 
 ## Restauração manual na aplicação
 
@@ -22,11 +24,12 @@ O comando `npm run backup:restore-test -- <backup.json.enc> --confirm-restore` r
 ```dotenv
 RESTORE_TEST_DATABASE_URL=postgresql://usuario:senha@localhost:5432/monevo_test
 RESTORE_TEST_USER_ID=<id de um usuário previamente criado no banco de teste>
+RESTORE_TEST_RECEIPT_STORAGE_DIR=./restore-test-uploads
 ```
 
 O comando recusa URLs cujo nome do banco não termine em `_test`, recusa o mesmo host/porta/nome do `DATABASE_URL`, exige o sinal explícito `--confirm-restore`, valida o snapshot antes da transação e não imprime a URL nem o conteúdo financeiro. A migração do schema precisa estar aplicada no banco de teste. O comando não cria contas, não altera produção e não configura credenciais S3.
 
-Para anexos, o ensaio de restauração cobre apenas dados e estado de pagamento de faturas; arquivos de comprovante ficam fora do snapshot. A configuração e a autenticação de S3/R2 dependem das credenciais do operador e ainda precisam ser exercitadas no ambiente correspondente.
+O restore localiza o sidecar pela data do snapshot, valida a correspondência entre metadados e bytes, verifica tamanho e assinatura JPEG/PNG/WebP/PDF e grava os arquivos em `RESTORE_TEST_RECEIPT_STORAGE_DIR` (padrão `backend/restore-test-uploads`). Não aponte essa pasta ao diretório de uploads em uso. A configuração e a autenticação de S3/R2 dependem das credenciais do operador e precisam ser exercitadas no ambiente correspondente.
 
 ## Uso offline
 

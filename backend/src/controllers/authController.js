@@ -20,6 +20,7 @@ import { z } from 'zod'
 import { beginTotpEnrollment, confirmTotpEnrollment, disableTotp, issueTotpChallenge, completeTotpChallenge } from '../services/totpService.js'
 import { recordAuditEvent } from '../services/auditEventService.js'
 import { clearFailedLogins, recordFailedLogin } from '../services/loginAttemptService.js'
+import { markTutorialSeen } from '../services/tutorialSeenService.js'
 
 const SESSION_TTL_DAYS = 7
 const credentialsSchema = z.object({
@@ -238,10 +239,21 @@ export async function session(req, res) {
       email: user?.email || null,
       emailVerified: Boolean(user?.emailVerifiedAt),
       twoFactorEnabled: Boolean(user?.totpEnabledAt),
+      tutorialSeenAt: user?.tutorialSeenAt ?? null,
       emailVerificationRequired: isEmailVerificationRequired()
     } : null,
     session: req.auth ? { id: req.auth.sessionId } : null
   })
+}
+
+/**
+ * POST /api/auth/tutorial-seen — grava na conta que o tutorial já foi visto.
+ */
+export async function markTutorialSeenHandler(req, res, next) {
+  try {
+    const tutorialSeenAt = await markTutorialSeen(req.auth.userId)
+    return res.json({ tutorialSeenAt })
+  } catch (error) { return next(error) }
 }
 
 export function providers(req, res) {

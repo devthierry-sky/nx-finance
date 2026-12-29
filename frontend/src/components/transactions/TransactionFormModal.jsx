@@ -1,7 +1,9 @@
 ﻿
 
 import { useEffect, useState } from 'react'
+import { CreditCard } from 'lucide-react'
 import { dataService } from '../../services/dataService'
+import { getCardOptionLabel, getInvoicePeriodFor } from '../../services/creditCardInvoices'
 import {
   buildMonthlyInstallmentDates,
   formatInstallmentDescription
@@ -19,7 +21,7 @@ function getTodayString() {
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
 }
 
-function createEmptyForm(type = 'expense') {
+function createEmptyForm(type = 'expense', creditCardId = '') {
   return {
     description: '',
     amount: '',
@@ -28,7 +30,7 @@ function createEmptyForm(type = 'expense') {
     date: getTodayString(),
     endDate: '',
     notes: '',
-    creditCardId: ''
+    creditCardId: type === 'expense' ? creditCardId : ''
   }
 }
 
@@ -47,8 +49,12 @@ function formFromTransaction(transaction) {
     date: transaction.date,
     endDate: '',
     notes: transaction.notes || '',
-    creditCardId: transaction.creditCardId || ''
+    creditCardId: transaction.type === 'expense' ? transaction.creditCardId || '' : ''
   }
+}
+
+function formatInvoiceDate(value) {
+  return new Date(`${value}T12:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
 export function TransactionFormModal({
@@ -56,7 +62,9 @@ export function TransactionFormModal({
   onClose,
   transaction = null,
   onSaved,
-  defaultType = 'expense'
+  defaultType = 'expense',
+  defaultCreditCardId = '',
+  onNavigateToCards
 }) {
   if (!isOpen) return null
   return (
@@ -65,6 +73,8 @@ export function TransactionFormModal({
       transaction={transaction}
       onSaved={onSaved}
       defaultType={defaultType}
+      defaultCreditCardId={defaultCreditCardId}
+      onNavigateToCards={onNavigateToCards}
     />
   )
 }
@@ -73,13 +83,16 @@ function TransactionFormContent({
   onClose,
   transaction = null,
   onSaved,
-  defaultType = 'expense'
+  defaultType = 'expense',
+  defaultCreditCardId = '',
+  onNavigateToCards
 }) {
   const [categories, setCategories] = useState([])
   const [creditCards, setCreditCards] = useState([])
   const [categoriesLoading, setCategoriesLoading] = useState(true)
+  const [creditCardsLoading, setCreditCardsLoading] = useState(true)
   const [formData, setFormData] = useState(() =>
-    transaction ? formFromTransaction(transaction) : createEmptyForm(defaultType)
+    transaction ? formFromTransaction(transaction) : createEmptyForm(defaultType, defaultCreditCardId)
   )
   const [errors, setErrors] = useState({})
   const [submitError, setSubmitError] = useState('')
@@ -99,7 +112,7 @@ function TransactionFormContent({
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) setCategoriesLoading(false)
+        if (!controller.signal.aborted) { setCategoriesLoading(false); setCreditCardsLoading(false) }
       })
 
     return () => controller.abort()
@@ -109,6 +122,10 @@ function TransactionFormContent({
   const installmentDates = !transaction && formData.endDate && formData.date && formData.endDate >= formData.date
     ? buildMonthlyInstallmentDates(formData.date, formData.endDate)
     : []
+  const selectedCreditCard = creditCards.find(card => card.id === formData.creditCardId) || null
+  const selectedPeriod = selectedCreditCard && formData.date
+    ? getInvoicePeriodFor(installmentDates[0] || formData.date, selectedCreditCard)
+    : null
 
   const validateForm = () => {
     const newErrors = {}
@@ -229,7 +246,7 @@ function TransactionFormContent({
           name="type"
           label="Tipo"
           value={formData.type}
-          onChange={(e) => setFormData({ ...formData, type: e.target.value, categoryId: '' })}
+          onChange={(e) => setFormData({ ...formData, type: e.target.value, categoryId: '', creditCardId: e.target.value === 'expense' ? formData.creditCardId : '' })}
           error={errors.type}
           options={[
             { value: 'income', label: 'Receita' },
@@ -238,15 +255,50 @@ function TransactionFormContent({
           ]}
           required
         />
-        {formData.type === 'expense' && creditCards.length > 0 && (
-          <Select
-            name="creditCardId"
-            label="Pago no cartão (opcional)"
-            value={formData.creditCardId}
-            onChange={event => setFormData({ ...formData, creditCardId: event.target.value })}
-            options={creditCards.map(card => ({ value: card.id, label: card.name }))}
-            placeholder="Não é uma compra no cartão"
-          />
+        {formData.type === 'expense' && (
+          <div className="transaction-card-field" data-tour="transaction-card">
+            {creditCardsLoading ? (
+              <p className="form-hint" role="status">Carregando seus cartões…</p>
+            ) : creditCards.length > 0 ? (
+              <>
+                <Select
+                  name="creditCardId"
+                  label="Foi no cartão?"
+                  value={formData.creditCardId}
+                  onChange={event => setFormData({ ...formData, creditCardId: event.target.value })}
+                  options={[
+                    { value: '', label: 'Não — Pix, dinheiro ou conta' },
+                    ...creditCards.map(card => ({ value: card.id, label: getCardOptionLabel(card) }))
+                  ]}
+                />
+                <p className="form-hint">
+                  Escolha o cartão somente quando a compra foi feita nele. Assim ela entra na fatura
+                  desse cartão; se deixar “Não”, a despesa fica fora de qualquer fatura.
+                </p>
+                {selectedCreditCard && selectedPeriod && (
+                  <p className="transaction-card-period" role="status">
+                    <CreditCard size={15} aria-hidden="true" />
+                    Vai para a fatura que fecha em {formatInvoiceDate(selectedPeriod.periodEnd)} ·
+                    vence em {formatInvoiceDate(selectedPeriod.dueDate)}
+                    {installmentDates.length > 1 ? ' · cada parcela entra na fatura da sua própria data' : ''}
+                  </p>
+                )}
+              </>
+            ) : (
+              <div className="transaction-card-empty" role="status">
+                <CreditCard size={16} aria-hidden="true" />
+                <span>
+                  Nenhum cartão cadastrado ainda. Cadastre um cartão (com dia de fechamento e
+                  vencimento) para compras no crédito entrarem na fatura automaticamente.
+                </span>
+                {onNavigateToCards && (
+                  <Button variant="ghost" size="sm" type="button" onClick={onNavigateToCards}>
+                    Cadastrar cartão
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
         )}
         <Select
           name="categoryId"
@@ -276,7 +328,7 @@ function TransactionFormContent({
           <p className="form-error" role="alert">{submitError}</p>
         )}
         <div className="card-footer">
-          <Button variant="secondary" type="button" onClick={onClose} disabled={isSaving}>
+          <Button variant="secondary" type="button" onClick={onClose} disabled={isSaving} data-tour="transaction-cancel">
             Cancelar
           </Button>
           <Button variant="primary" type="submit" loading={isSaving}>

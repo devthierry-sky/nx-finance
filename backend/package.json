@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test": "node --test --experimental-test-coverage --test-concurrency=1 \"tests/**/*.test.js\"",
-    "test:unit": "node --test --experimental-test-coverage --test-coverage-lines=45 tests/authSessionService.test.js tests/auditEventService.test.js tests/automaticRecurringBills.test.js tests/creditCardInvoiceService.test.js tests/loginAttemptService.test.js tests/marketDataRateLimit.test.js tests/restoreBackupTest.test.js tests/transactionAttachmentService.test.js tests/transactionPagination.test.js tests/security.test.js tests/testDbGuard.test.js tests/oidcAdapter.test.js tests/billingEntitlement.test.js",
+    "test:unit": "node --test --experimental-test-coverage --test-coverage-lines=45 tests/authSessionService.test.js tests/auditEventService.test.js tests/automaticRecurringBills.test.js tests/creditCardInvoiceService.test.js tests/loginAttemptService.test.js tests/marketDataRateLimit.test.js tests/restoreBackupTest.test.js tests/transactionAttachmentService.test.js tests/transactionPagination.test.js tests/transactionCreditCard.test.js tests/tutorialSeenService.test.js tests/security.test.js tests/testDbGuard.test.js tests/oidcAdapter.test.js tests/billingEntitlement.test.js",
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
     "db:migrate": "prisma migrate deploy",

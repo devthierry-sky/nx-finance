@@ -530,13 +530,13 @@ export function LandingPage() {
               <h2 className="section-title faq-heading">Perguntas <span className="text-highlight">frequentes</span></h2>
             <p className="section-subtitle">Respostas diretas sobre conta, planos, privacidade e dados.</p>
 
-              <a href="mailto:suporte@nxfinance.com.br" className="faq-support-card">
+              <a href="mailto:Suporte@nxsystems.com" className="faq-support-card">
                 <span className="faq-support-icon" aria-hidden="true">
                   <Mail size={18} strokeWidth={2} />
                 </span>
                 <span className="faq-support-body">
                   <strong>Ainda tem alguma dúvida?</strong>
-                  <span>suporte@nxfinance.com.br</span>
+                  <span>Suporte@nxsystems.com</span>
                 </span>
                 <ArrowUpRight size={16} className="faq-support-arrow" aria-hidden="true" />
               </a>

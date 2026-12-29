@@ -24,10 +24,10 @@ A validação manual com uma sessão autenticada no navegador ainda não foi con
 
 ### P1 — fechar antes de produção ou de guardar dados importantes
 
-1. **Anexos não entram nos backups nem no armazenamento remoto.** Os metadados ficam no PostgreSQL e os bytes ficam no disco local (`backend/uploads/receipts`, configurável por `RECEIPT_STORAGE_DIR`). Uma restauração do banco sem os arquivos deixa anexos indisponíveis. Incluir cópia consistente dos arquivos no backup e definir retenção/recuperação. A configuração de S3/R2 e credenciais não foi feita.
+1. **Backup remoto dos anexos ainda não foi homologado.** O backup diário agora inclui os bytes dos comprovantes em sidecar comprimido e cifrado com AES-256-GCM; quando S3/R2 está configurado, o sidecar é enviado junto do snapshot. O restore local de um comprovante foi validado em banco `_test`. Ainda falta configurar volume persistente/privado e credenciais, retenção e alertas do destino remoto, além de testar a recuperação a partir dele.
 2. **Faturas não são snapshots imutáveis.** O estado pago é persistido, mas período, compras e total são calculados de novo a partir das movimentações. Editar/excluir uma movimentação antiga pode alterar o total exibido numa fatura já marcada como paga. Se for necessário histórico contábil estável, persistir linhas/total do fechamento e oferecer reconciliação explícita.
 3. **Teste autenticado no navegador pendente.** A API respondeu sem sessão como esperado (401); isso não comprova o uso pela conta. Falta verificar: entrar, abrir faturas, marcar/desmarcar paga, anexar/baixar/apagar arquivo e conferir isolamento entre usuários.
-4. **Restauração real em banco isolado pendente.** O comando `npm run backup:restore-test` e suas proteções têm testes unitários, mas não foi executado com um backup real em um banco `_test` separado. Não executar contra o banco local de uso.
+4. **Restauração remota e rollback operacional pendentes.** O comando `npm run backup:restore-test` já restaurou um backup real com comprovante em `monevo_test`, com hash do arquivo conferido. Ainda falta ensaiar a recuperação de uma cópia S3/R2 depois de configurar o provedor e documentar o retorno à versão anterior. Não executar contra o banco de produção.
 5. **Stripe e hospedagem fora deste escopo.** Nenhuma configuração ou validação de cobrança/publicação foi realizada; a implantação será feita por outra pessoa, conforme combinado.
 
 ### P2 — qualidade, escala e operação

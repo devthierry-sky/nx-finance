@@ -276,6 +276,16 @@ const creditCardInvoiceSchema = z.object({
   updatedAt: timestamp
 })
 
+const transactionAttachmentSchema = z.object({
+  id: optionalId,
+  transactionId: z.string().trim().min(1).max(100),
+  storageKey: z.string().trim().min(1).max(180),
+  originalName: z.string().trim().min(1).max(180),
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']),
+  byteSize: z.number().int().positive().max(8 * 1024 * 1024),
+  createdAt: timestamp
+})
+
 const entityList = schema => z.array(schema).max(MAX_RECORDS_PER_ENTITY).optional().default([])
 
 const importDataSchema = z.object({
@@ -286,6 +296,7 @@ const importDataSchema = z.object({
   creditCardInvoices: entityList(creditCardInvoiceSchema),
   recurringBillOccurrences: entityList(occurrenceSchema),
   transactions: entityList(transactionSchema),
+  transactionAttachments: entityList(transactionAttachmentSchema),
   budgets: entityList(budgetSchema),
   goals: entityList(goalSchema),
   investmentTransactions: entityList(investmentTransactionSchema),
@@ -324,6 +335,7 @@ export function validateImportPayload(body) {
     'recurringBills',
     'recurringBillOccurrences',
     'transactions',
+    'transactionAttachments',
     'budgets',
     'goals',
     'investmentTransactions',
@@ -436,7 +448,7 @@ function serializeGoal(goal) {
   }
 }
 
-export async function exportSnapshot(actor, client = prisma) {
+export async function exportSnapshot(actor, client = prisma, { includeAttachmentMetadata = false } = {}) {
   assertActor(actor)
   // Sequencial: dentro de uma transação interativa o Prisma usa uma única
   // conexão e não suporta consultas concorrentes.
@@ -451,6 +463,9 @@ export async function exportSnapshot(actor, client = prisma) {
     orderBy: [{ recurringBillId: 'asc' }, { dueDate: 'asc' }]
   })
   const transactions = await client.transaction.findMany({ where: ownerWhere(actor), orderBy: { date: 'asc' } })
+  const transactionAttachments = includeAttachmentMetadata
+    ? await client.transactionAttachment.findMany({ where: ownerWhere(actor), orderBy: { createdAt: 'asc' } })
+    : []
   const creditCards = await client.creditCard.findMany({ where: ownerWhere(actor), orderBy: { createdAt: 'asc' } })
   const creditCardInvoices = await client.creditCardInvoice.findMany({ where: ownerWhere(actor), orderBy: [{ periodEnd: 'asc' }, { createdAt: 'asc' }] })
   const budgets = await client.budget.findMany({ where: ownerWhere(actor), orderBy: [{ monthYear: 'asc' }, { createdAt: 'asc' }] })
@@ -483,6 +498,7 @@ export async function exportSnapshot(actor, client = prisma) {
     recurringBills: recurringBills.map(serializeRecurringBill),
     recurringBillOccurrences: recurringBillOccurrences.map(serializeOccurrence),
     transactions: transactions.map(serializeTransaction),
+    transactionAttachments,
     creditCards: creditCards.map(card => ({ ...card, creditLimit: toNumber(card.creditLimit) })),
     creditCardInvoices: creditCardInvoices.map(invoice => ({ ...invoice, periodStart: formatDate(invoice.periodStart), periodEnd: formatDate(invoice.periodEnd), dueDate: formatDate(invoice.dueDate), paidAt: invoice.paidAt?.toISOString() ?? null })),
     budgets: budgets.map(serializeBudget),
@@ -559,6 +575,7 @@ async function clearAll(tx, actor) {
   // Remove dados apenas do ator; históricos de benchmark são globais e mantidos.
   const investmentWhere = { investment: ownerWhere(actor) }
   const creditCardInvoices = await tx.creditCardInvoice.deleteMany({ where: ownerWhere(actor) })
+  const transactionAttachments = await tx.transactionAttachment.deleteMany({ where: ownerWhere(actor) })
   const transactions = await tx.transaction.deleteMany({ where: ownerWhere(actor) })
   const creditCards = await tx.creditCard.deleteMany({ where: ownerWhere(actor) })
   const investmentTransactions = await tx.investmentTransaction.deleteMany({ where: investmentWhere })
@@ -575,6 +592,7 @@ async function clearAll(tx, actor) {
 
   return {
     transactions: transactions.count,
+    transactionAttachments: transactionAttachments.count,
     creditCards: creditCards.count,
     creditCardInvoices: creditCardInvoices.count,
     investmentTransactions: investmentTransactions.count,
@@ -627,6 +645,7 @@ export async function importSnapshot(input, options = {}) {
       creditCardInvoices: createCounter(),
       recurringBillOccurrences: createCounter(),
       transactions: createCounter(),
+      transactionAttachments: createCounter(),
       budgets: createCounter(),
       goals: createCounter(),
       investmentTransactions: createCounter(),
@@ -1057,6 +1076,35 @@ export async function importSnapshot(input, options = {}) {
       })
       if (transaction.id) transactionMap.set(transaction.id, transaction.id)
       report.transactions.created += 1
+    }
+
+    for (const attachment of data.transactionAttachments) {
+      const transactionId = transactionMap.get(attachment.transactionId)
+      if (!transactionId) {
+        pushWarning(warnings, `Anexo ${attachment.originalName}: movimentação não encontrada; arquivo ignorado.`)
+        continue
+      }
+      const existing = attachment.id
+        ? await tx.transactionAttachment.findUnique({ where: { id: attachment.id } })
+        : null
+      if (existing) {
+        if (existing.userId !== actor.userId) throw new MaintenanceError('O backup contém um ID de anexo que pertence a outra conta.', 409)
+        report.transactionAttachments.reused += 1
+        continue
+      }
+      await tx.transactionAttachment.create({
+        data: {
+          ...(attachment.id ? { id: attachment.id } : {}),
+          userId: actor.userId,
+          transactionId,
+          storageKey: attachment.storageKey,
+          originalName: attachment.originalName,
+          mimeType: attachment.mimeType,
+          byteSize: attachment.byteSize,
+          ...(toTimestamp(attachment.createdAt) ? { createdAt: toTimestamp(attachment.createdAt) } : {})
+        }
+      })
+      report.transactionAttachments.created += 1
     }
 
     // Reconcilia ocorrências pagas com suas movimentações (histórico nunca é apagado).

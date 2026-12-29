@@ -26,7 +26,7 @@ const cols = [
   {
     label: "Suporte",
     links: [
-      { label: "suporte@nxfinance.com.br", href: "mailto:suporte@nxfinance.com.br" },
+      { label: "Suporte@nxsystems.com", href: "mailto:Suporte@nxsystems.com" },
       { label: "Direitos LGPD", href: "/lgpd" },
     ],
   },

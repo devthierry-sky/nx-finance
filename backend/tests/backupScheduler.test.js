@@ -1,12 +1,14 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import { prisma } from '../src/lib/prisma.js'
 import { writeDailyBackup, runDailyBackupsForAllUsers, runAutomaticBackup, getAutomaticBackupStatus, uploadBackupToS3 } from '../src/services/backupSchedulerService.js'
 import { createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { testActor } from './helpers.js'
+import { transactionAttachmentInternals } from '../src/services/transactionAttachmentService.js'
 
 const originalBackupEncryptionKey = process.env.BACKUP_ENCRYPTION_KEY
 if (!/^[a-f\d]{64}$/i.test(process.env.BACKUP_ENCRYPTION_KEY || '')) {
@@ -25,6 +27,7 @@ function makeSnapshotClient() {
     creditCardInvoice: empty,
     recurringBillOccurrence: empty,
     transaction: empty,
+    transactionAttachment: empty,
     budget: empty,
     goal: empty,
     investmentTransaction: empty,
@@ -39,6 +42,34 @@ async function createDirectory() {
   directories.push(directory)
   return directory
 }
+
+test('encrypted backup includes compressed receipt sidecar with original bytes', async () => {
+  const directory = await createDirectory()
+  const storageKey = 'backup-fixture.pdf'
+  const bytes = Buffer.from('%PDF-1.7\\nreceipt test')
+  const source = transactionAttachmentInternals.storagePath(testActor.userId, storageKey)
+  await mkdir(dirname(source), { recursive: true })
+  await writeFile(source, bytes)
+  const client = makeSnapshotClient()
+  client.transactionAttachment = {
+    findMany: async () => [{
+      id: 'attachment-1', userId: testActor.userId, transactionId: 'transaction-1', storageKey,
+      originalName: 'fixture.pdf', mimeType: 'application/pdf', byteSize: bytes.length,
+      createdAt: new Date('2026-12-23T10:00:00.000Z')
+    }]
+  }
+  try {
+    const result = await writeDailyBackup({ actor: testActor, directory, client, now: new Date('2026-12-23T10:00:00.000Z') })
+    assert.ok(result.attachmentsFile.endsWith('monevo-attachments-2026-12-23.json.gz.enc'))
+    const packed = decryptBackup(await readFile(result.attachmentsFile))
+    const payload = JSON.parse(gunzipSync(Buffer.from(packed, 'base64')).toString('utf8'))
+    assert.equal(payload.version, 1)
+    assert.deepEqual(Buffer.from(payload.attachments[0].data, 'base64'), bytes)
+    assert.equal(payload.attachments[0].storageKey, storageKey)
+  } finally {
+    await unlink(source).catch(() => {})
+  }
+})
 
 function decryptBackup(payload) {
   assert.ok(Buffer.isBuffer(payload))
@@ -96,7 +127,10 @@ test('backup de todos os usuários grava um snapshot por usuário', async () => 
   assert.deepEqual(results.map(result => result.userId), ['user-a', 'user-b'])
   for (const userId of ['user-a', 'user-b']) {
     const files = await readdir(join(directory, userId))
-    assert.deepEqual(files, ['monevo-backup-2026-12-23.json.enc'])
+    assert.deepEqual(files, [
+      'monevo-attachments-2026-12-23.json.gz.enc',
+      'monevo-backup-2026-12-23.json.enc'
+    ])
   }
 })
 
@@ -171,6 +205,7 @@ test('retenção remove backups mais antigos que o limite', async () => {
   const userDirectory = join(directory, testActor.userId)
   await mkdir(userDirectory, { recursive: true })
   await writeFile(join(userDirectory, 'monevo-backup-2026-01-01.json'), '{}')
+  await writeFile(join(userDirectory, 'monevo-attachments-2026-01-01.json.gz.enc'), 'encrypted-old-media')
   await writeFile(join(userDirectory, 'monevo-backup-2026-12-01.json'), '{}')
   await writeFile(join(userDirectory, 'arquivo-alheio.txt'), 'keep')
 
@@ -182,9 +217,10 @@ test('retenção remove backups mais antigos que o limite', async () => {
     retentionDays: 30
   })
 
-  assert.equal(result.pruned, 1)
+  assert.equal(result.pruned, 2)
   const files = (await readdir(join(directory, testActor.userId))).sort()
   assert.ok(!files.includes('monevo-backup-2026-01-01.json'))
+  assert.ok(!files.includes('monevo-attachments-2026-01-01.json.gz.enc'))
   assert.ok(files.includes('monevo-backup-2026-12-01.json'))
   assert.ok(files.includes('arquivo-alheio.txt'))
   assert.ok(files.includes('monevo-backup-2026-12-23.json.enc'))
