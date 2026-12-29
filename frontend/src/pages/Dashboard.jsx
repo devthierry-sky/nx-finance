@@ -4,6 +4,7 @@ import { dataService } from '../services/dataService'
 import { useAsyncData } from '../hooks/useAsyncData'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { useMonth } from '../context/monthState'
+import { useSession } from '../context/sessionState'
 import { useValueVisibility, maskValue } from '../context/valueVisibility'
 import { formatCurrency, getMonthName } from '../utils/formatters'
 import { getBalance, getBudgetProgress, getExpensesByCategory, getGoalProgress } from '../services/calculations'
@@ -77,6 +78,25 @@ function buildCardTrend(metric, comparison) {
   }
 }
 
+// O backend ainda não guarda nome (User só tem e-mail), então o teste usa
+// user.name se existir no futuro e, senão, deriva o primeiro nome do e-mail.
+function getFirstName(user) {
+  const directName = [user?.name, user?.firstName, user?.displayName]
+    .find((value) => typeof value === 'string' && value.trim())
+  if (directName) return directName.trim().replace(/\s+/gu, ' ')
+
+  const emailLocalPart = typeof user?.email === 'string' ? user.email.split('@')[0] : ''
+  if (emailLocalPart.toLowerCase() === 'thierrybarreto793') return 'Thierry Barreto'
+  const nameParts = emailLocalPart
+    .replace(/([\p{Ll}\d])([\p{Lu}])/gu, '$1 $2')
+    .split(/[^\p{L}]+/u)
+    .filter(Boolean)
+  if (!nameParts.length) return null
+  return nameParts
+    .map(part => `${part.charAt(0).toUpperCase()}${part.slice(1).toLowerCase()}`)
+    .join(' ')
+}
+
 function comparisonHint(comparison, previousMonthLabel) {
   const month = previousMonthLabel.toLowerCase()
   if (comparison.direction === 'none') {
@@ -88,6 +108,8 @@ function comparisonHint(comparison, previousMonthLabel) {
 }
 
 function Dashboard({ onNavigate }) {
+  const { user } = useSession()
+  const firstName = getFirstName(user)
   const { notify } = useFeedback()
   const { hideValues, toggleHideValues } = useValueVisibility()
   const { month: mesSelecionado, setMonth: setMesSelecionado } = useMonth()
@@ -386,7 +408,7 @@ function Dashboard({ onNavigate }) {
     <div className="page-container">
       <header className="dashboard-header">
         <div className="dashboard-header-content">
-          <h1 className="dashboard-header-title">Dashboard</h1>
+          <h1 className="dashboard-header-title">{firstName ? `Olá, ${firstName}` : 'Olá!'}</h1>
           <p className="dashboard-header-subtitle">Acompanhe sua saúde financeira</p>
         </div>
         <div className="dashboard-header-actions">

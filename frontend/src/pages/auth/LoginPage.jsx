@@ -32,6 +32,7 @@ export function LoginPage() {
   })
   const [statusNotice, setStatusNotice] = useState(null)
   const [email, setEmail] = useState('')
+  const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [mfaRequired, setMfaRequired] = useState(() => new URLSearchParams(window.location.search).get('mfa') === '1')
   const [totpCode, setTotpCode] = useState('')
@@ -111,7 +112,7 @@ export function LoginPage() {
         setStatusNotice('Senha atualizada. Entre com a nova senha.')
         return
       }
-      const result = await apiClient.post(authMode === 'register' ? '/auth/register' : '/auth/password', { email: email.trim(), password })
+      const result = await apiClient.post(authMode === 'register' ? '/auth/register' : '/auth/password', { ...(authMode === 'register' ? { name: name.trim() } : {}), email: email.trim(), password })
       if (result.mfaRequired) {
         setMfaRequired(true)
         setPassword('')
@@ -219,6 +220,10 @@ export function LoginPage() {
           {!mfaRequired && !['forgot', 'reset'].includes(authMode) && <div className="auth-divider" aria-hidden="true"><span>ou use seu e-mail</span></div>}
 
           <form className="auth-form" onSubmit={submitPasswordAuth}>
+            {!mfaRequired && authMode === 'register' && <label className="auth-field">
+              <span>Nome</span>
+              <input type="text" name="name" autoComplete="name" placeholder="Seu nome" value={name} onChange={event => setName(event.target.value)} minLength={2} maxLength={80} required />
+            </label>}
             {mfaRequired ? <label className="auth-field">
               <span>Código do aplicativo ou código de emergência</span>
               <input type="text" inputMode="text" autoComplete="one-time-code" value={totpCode} onChange={event => setTotpCode(event.target.value.toUpperCase().replace(/[^A-F0-9-]/g, '').slice(0, 19))} minLength={6} maxLength={19} pattern="(?:[0-9]{6}|[A-F0-9]{4}(?:-[A-F0-9]{4}){3})" required autoFocus />

@@ -26,6 +26,9 @@ const credentialsSchema = z.object({
   email: z.string().trim().email().max(254),
   password: z.string().min(12).max(128)
 })
+const registerSchema = credentialsSchema.extend({
+  name: z.string().trim().min(2).max(80)
+})
 const emailSchema = z.object({ email: z.string().trim().email().max(254) })
 const resetSchema = z.object({ token: z.string().min(32).max(256), password: z.string().min(12).max(128) })
 const totpCodeSchema = z.object({ code: z.string().regex(/^(?:\d{6}|[a-f\d]{4}(?:-[a-f\d]{4}){3})$/i) })
@@ -62,14 +65,30 @@ function validateCredentials(req, res) {
   return { ...parsed.data, email: parsed.data.email.toLowerCase() }
 }
 
+function validateRegister(req, res) {
+  const parsed = registerSchema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Informe seu nome (2 a 80 caracteres), um e-mail válido e uma senha entre 12 e 128 caracteres.',
+      code: 'INVALID_CREDENTIALS'
+    })
+    return null
+  }
+  return {
+    ...parsed.data,
+    email: parsed.data.email.toLowerCase(),
+    name: parsed.data.name.replace(/\s+/g, ' ')
+  }
+}
+
 export async function register(req, res, next) {
-  const credentials = validateCredentials(req, res)
+  const credentials = validateRegister(req, res)
   if (!credentials) return
 
   try {
     const passwordHash = await hashPassword(credentials.password)
     const user = await prisma.user.create({
-      data: { email: credentials.email, passwordHash }
+      data: { name: credentials.name, email: credentials.email, passwordHash }
     })
     if (isEmailVerificationRequired()) {
       await sendVerificationEmail({ db: prisma, user })
@@ -208,13 +227,14 @@ function unavailable(res) {
 export async function session(req, res) {
   const user = req.auth ? await prisma.user.findUnique({
     where: { id: req.auth.userId },
-    select: { email: true, emailVerifiedAt: true, totpEnabledAt: true }
+    select: { name: true, email: true, emailVerifiedAt: true, totpEnabledAt: true, tutorialSeenAt: true }
   }) : null
   return res.json({
     authenticated: Boolean(req.auth),
     authMode: process.env.AUTH_MODE || 'required',
     user: req.auth ? {
       id: req.auth.userId,
+      name: user?.name || null,
       email: user?.email || null,
       emailVerified: Boolean(user?.emailVerifiedAt),
       twoFactorEnabled: Boolean(user?.totpEnabledAt),
@@ -417,7 +437,8 @@ export async function callback(req, res) {
       issuer: identity.issuer,
       subject: identity.subject,
       email: identity.claims?.email,
-      emailVerified: identity.claims?.emailVerified === true
+      emailVerified: identity.claims?.emailVerified === true,
+      name: identity.claims?.name
     })
 
     const accountSecurity = await prisma.user.findUnique({ where: { id: user.id }, select: { totpEnabledAt: true } })
