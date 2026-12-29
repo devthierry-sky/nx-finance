@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CreditCard, RefreshCw, Plus, ShoppingCart, FileText } from 'lucide-react'
+import { CreditCard, RefreshCw, Plus, ShoppingCart, FileText, Pencil } from 'lucide-react'
 import { apiClient } from '../services/api/apiClient'
 import { useAsyncData } from '../hooks/useAsyncData'
 import { Button, Card, ErrorState, Input, useFeedback } from '../components/common'
@@ -47,6 +47,7 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
   const [from, setFrom] = useState(() => shiftMonth(currentMonth(), -12))
   const [to, setTo] = useState(() => shiftMonth(currentMonth(), 1))
   const [showCardForm, setShowCardForm] = useState(false)
+  const [editingCardId, setEditingCardId] = useState(null)
   const [cardDraft, setCardDraft] = useState(EMPTY_CARD_DRAFT)
   const [savingCard, setSavingCard] = useState(false)
   const [purchaseOpen, setPurchaseOpen] = useState(false)
@@ -96,23 +97,33 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
 
   const submitCard = async event => {
     event.preventDefault()
+    const isEditing = Boolean(editingCardId)
     setSavingCard(true)
     try {
-      await apiClient.post('/credit-cards', {
+      const payload = {
         name: cardDraft.name.trim(),
         brand: cardDraft.brand.trim() || null,
         lastFour: cardDraft.lastFour || null,
         creditLimit: cardDraft.creditLimit === '' ? null : Number(cardDraft.creditLimit),
         closingDay: Number(cardDraft.closingDay),
         dueDay: Number(cardDraft.dueDay)
-      })
+      }
+      if (editingCardId) await apiClient.put(`/credit-cards/${editingCardId}`, payload)
+      else await apiClient.post('/credit-cards', payload)
       setCardDraft(EMPTY_CARD_DRAFT)
+      setEditingCardId(null)
       setShowCardForm(false)
-      notify('Cartão cadastrado. Agora escolha-o em “Foi no cartão?” ao lançar uma compra para ela cair na fatura.')
+      notify(isEditing ? 'Cartão atualizado.' : 'Cartão cadastrado. Agora escolha-o em “Foi no cartão?” ao lançar uma compra para ela cair na fatura.')
       await reload()
     } catch (requestError) {
       notify(requestError.message || 'Não foi possível cadastrar o cartão.', { tone: 'error' })
     } finally { setSavingCard(false) }
+  }
+
+  const editCard = card => {
+    setEditingCardId(card.id)
+    setCardDraft({ name: card.name || '', brand: card.brand || '', lastFour: card.lastFour || '', creditLimit: card.creditLimit == null ? '' : String(card.creditLimit), closingDay: String(card.closingDay), dueDay: String(card.dueDay) })
+    setShowCardForm(true)
   }
 
   const openPurchase = (cardId = '') => {
@@ -151,7 +162,7 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
             <div className="invoice-card-form-head">
               <span className="invoice-card-form-icon" aria-hidden="true"><CreditCard size={20} /></span>
               <div>
-                <h2 className="invoice-section-title">Novo cartão</h2>
+                <h2 className="invoice-section-title">{editingCardId ? 'Editar cartão' : 'Novo cartão'}</h2>
                 <p className="form-hint" style={{ margin: 0 }}>
                   O dia de fechamento decide em qual fatura cada compra cai. Não informe o número completo nem o CVV.
                 </p>
@@ -172,8 +183,8 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
               </p>
             )}
             <div className="invoice-card-form-actions">
-              <Button variant="secondary" type="button" onClick={() => setShowCardForm(false)}>Cancelar</Button>
-              <Button variant="primary" type="submit" loading={savingCard}>Salvar cartão</Button>
+              <Button variant="secondary" type="button" onClick={() => { setShowCardForm(false); setEditingCardId(null); setCardDraft(EMPTY_CARD_DRAFT) }}>Cancelar</Button>
+              <Button variant="primary" type="submit" loading={savingCard}>{editingCardId ? 'Salvar alterações' : 'Salvar cartão'}</Button>
             </div>
           </form>
         </Card>
@@ -232,6 +243,7 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
                 <Button variant="secondary" size="sm" onClick={() => openPurchase(card.id)}>
                   <ShoppingCart size={14} aria-hidden="true" /> Nova compra neste cartão
                 </Button>
+                <Button variant="secondary" size="sm" onClick={() => editCard(card)} aria-label={`Editar cartão ${card.name}`}><Pencil size={14} aria-hidden="true" /> Editar cartão</Button>
               </article>
             )
           })}

@@ -58,7 +58,7 @@ export default function TransactionAttachmentsModal({ transaction, onClose }) {
   return <Modal isOpen onClose={onClose} title={`Anexos · ${transaction.description}`} size="md">
     <p className="form-hint">Imagens JPEG, PNG, WebP e PDF de até 8 MB. Os arquivos ficam privados na sua instalação.</p>
     <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" hidden onChange={upload} />
-    <Button variant="primary" onClick={() => fileRef.current?.click()} disabled={busy}>
+    <Button className="transaction-attachments-upload" variant="primary" onClick={() => fileRef.current?.click()} disabled={busy}>
       <Upload size={16} aria-hidden="true" /> Adicionar comprovante
     </Button>
     <div className="transaction-attachments-list" aria-live="polite">
