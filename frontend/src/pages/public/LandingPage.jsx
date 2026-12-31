@@ -229,7 +229,7 @@ export function LandingPage() {
             <NxBrandLogo size={30} className="header-logo" />
             <nav className="landing-nav" aria-label="Navegação principal">
               <a href="#recursos" className="nav-link">Recursos</a>
-              <a href="#recursos" className="nav-link">Como funciona</a>
+              <a href="#demonstracao" className="nav-link">Como funciona</a>
               <a href="#seguranca" className="nav-link">Segurança</a>
               <a href="#planos" className="nav-link">Planos</a>
               <a href="#perguntas" className="nav-link">Dúvidas</a>
@@ -271,7 +271,7 @@ export function LandingPage() {
               </div>
             </div>
 
-            <div className="hero-preview" role="region" aria-label="Demonstração interativa do painel NX FINANCE">
+            <div id="demonstracao" className="hero-preview" role="region" aria-label="Demonstração interativa do painel NX FINANCE">
               <div className="app-frame">
                 <div className="app-frame-topbar">
                   <div className="app-frame-title">

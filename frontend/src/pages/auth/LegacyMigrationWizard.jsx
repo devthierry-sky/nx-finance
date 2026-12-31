@@ -85,7 +85,7 @@ export function LegacyMigrationWizard({ onComplete }) {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `monevo-backup-local-${new Date().toISOString().slice(0, 10)}.json`
+    a.download = `nx-finance-backup-local-${new Date().toISOString().slice(0, 10)}.json`
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
@@ -118,7 +118,7 @@ export function LegacyMigrationWizard({ onComplete }) {
       <header className="migration-header">
         <div className="migration-container">
           <NxBrandLogo size={32} />
-          <h1 className="migration-title">Importar seus dados do Monevo</h1>
+          <h1 className="migration-title">Importar seus dados antigos</h1>
           <p className="migration-subtitle">Etapa {stepIndex + 1} de {STEPS.length} · {current.title}</p>
         </div>
       </header>
@@ -161,7 +161,7 @@ export function LegacyMigrationWizard({ onComplete }) {
                 </>
               ) : (
                 <>
-                  <p className="migration-text">Não foram encontrados dados locais do Monevo neste navegador.</p>
+                  <p className="migration-text">Não foram encontrados dados locais para importar neste navegador.</p>
                   <p className="migration-text">Você pode importar um arquivo de backup JSON legado ou continuar com a conta vazia.</p>
                   <div className="migration-actions">
                     <Button variant="outline" onClick={nextStep}>

@@ -31,7 +31,7 @@ const goalSchema = z.object({
   name: z.string().trim().min(1, 'O nome é obrigatório.').max(100),
   targetAmount: amountSchema,
   currentAmount: currentAmountSchema.optional(),
-  deadline: dateSchema,
+  deadline: dateSchema.nullable().optional(),
   categoryId: z.string().uuid().nullable().optional()
 })
 

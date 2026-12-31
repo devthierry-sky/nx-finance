@@ -95,12 +95,9 @@ async function syncOccurrenceFromTransaction(tx, transaction, actor) {
 
   const recurringBillId = transaction.recurringBillId
   const dueDate = transaction.recurringOccurrenceDate
-  const where = {
-    recurringBillId_dueDate: { recurringBillId, dueDate }
-  }
 
   const occurrence = await tx.recurringBillOccurrence.findFirst({
-    where: { ...where, recurringBill: { userId: actor.userId } }
+    where: { recurringBillId, dueDate, recurringBill: { userId: actor.userId } }
   })
 
   if (!occurrence) {
@@ -266,6 +263,52 @@ export async function createTransaction(data, actor, db = prisma) {
   }, { client: db })
 }
 
+export async function createTransactionBatch(dataList, actor, db = prisma) {
+  assertActor(actor)
+  if (!Array.isArray(dataList) || dataList.length < 2 || dataList.length > 120) {
+    const error = new Error('INVALID_TRANSACTION_BATCH')
+    error.statusCode = 400
+    throw error
+  }
+
+  return withSerializableRetry(async tx => {
+    const additionsByMonth = new Map()
+    for (const data of dataList) {
+      assertRecurringLink(data)
+      await assertCategoryForType(tx, data.categoryId, data.type, actor)
+      await assertOwnedReferences(tx, data, actor)
+      const month = data.date.slice(0, 7)
+      additionsByMonth.set(month, (additionsByMonth.get(month) || 0) + 1)
+    }
+
+    for (const [month, additions] of additionsByMonth) {
+      const [year, monthNumber] = month.split('-').map(Number)
+      const currentCount = await tx.transaction.count({
+        where: ownerWhere(actor, {
+          date: {
+            gte: new Date(Date.UTC(year, monthNumber - 1, 1)),
+            lt: new Date(Date.UTC(year, monthNumber, 1))
+          }
+        })
+      })
+      await enforcePlanLimit(actor, 'transactions', currentCount + additions - 1, tx)
+    }
+
+    const created = []
+    for (const data of dataList) {
+      await assertNoDuplicateOccurrence(tx, data, actor)
+      const transaction = await tx.transaction.create({
+        data: { ...transactionData(data), userId: actor.userId },
+        include: { category: true }
+      })
+      await syncOccurrenceFromTransaction(tx, transaction, actor)
+      created.push(serializeTransaction(transaction))
+    }
+
+    return created
+  }, { client: db })
+}
+
 export async function updateTransaction(id, data, actor, db = prisma) {
   assertActor(actor)
   await assertCategoryForType(db, data.categoryId, data.type, actor)
@@ -281,21 +324,32 @@ export async function updateTransaction(id, data, actor, db = prisma) {
       throw error
     }
 
+    // Edições parciais (ex.: trocar só o cartão na lista) omitem o vínculo
+    // recorrente: nesse caso ele é preservado, não tratado como remoção.
+    const effectiveData = { ...data }
+    if (data.recurringBillId === undefined && data.recurringOccurrenceDate === undefined) {
+      effectiveData.recurringBillId = current.recurringBillId
+      effectiveData.recurringOccurrenceDate = formatDateOnly(current.recurringOccurrenceDate)
+    }
+    if (data.investmentId === undefined) {
+      effectiveData.investmentId = current.investmentId
+    }
+
     const currentDate = formatDateOnly(current.recurringOccurrenceDate)
-    const nextDate = data.recurringOccurrenceDate ?? null
+    const nextDate = effectiveData.recurringOccurrenceDate ?? null
     const linkChanged =
-      (current.recurringBillId ?? null) !== (data.recurringBillId ?? null) ||
+      (current.recurringBillId ?? null) !== (effectiveData.recurringBillId ?? null) ||
       currentDate !== nextDate
 
     // O vínculo com a ocorrência é gerenciado pelos endpoints da conta
     // recorrente; mudá-lo por aqui dessincronizaria pagamentos e despesas.
     if (linkChanged) throw new Error('RECURRING_LINK_LOCKED')
 
-    await assertNoDuplicateOccurrence(tx, data, actor, id)
+    await assertNoDuplicateOccurrence(tx, effectiveData, actor, id)
 
     const transaction = await tx.transaction.update({
       where: ownerWhere(actor, { id }),
-      data: transactionData(data),
+      data: transactionData(effectiveData),
       include: { category: true }
     })
 

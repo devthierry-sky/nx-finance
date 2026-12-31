@@ -52,6 +52,37 @@ export function getInvoicePeriodFor(purchaseDate, card) {
   }
 }
 
+const MONTH_NAMES = [
+  'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+  'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'
+]
+
+// Rótulo da fatura pelo período: se o ciclo cruza meses, mostra os dois
+// ("novembro/dezembro de 2026"); no mesmo mês, só um ("dezembro de 2026").
+export function getInvoicePeriodLabel(invoice) {
+  const start = parseDateOnly(invoice?.periodStart)
+  const end = parseDateOnly(invoice?.periodEnd)
+  if (!end) return ''
+  const endYear = Math.floor(end.monthIndex / 12)
+  const endMonthName = MONTH_NAMES[end.monthIndex % 12]
+  if (!start || start.monthIndex === end.monthIndex) return `${endMonthName} de ${endYear}`
+  const startYear = Math.floor(start.monthIndex / 12)
+  const startMonthName = MONTH_NAMES[start.monthIndex % 12]
+  if (startYear === endYear) return `${startMonthName}/${endMonthName} de ${endYear}`
+  return `${startMonthName} de ${startYear}/${endMonthName} de ${endYear}`
+}
+
+// Versão curta ("nov/dez") para listas compactas.
+export function getInvoicePeriodShortLabel(invoice) {
+  const start = parseDateOnly(invoice?.periodStart)
+  const end = parseDateOnly(invoice?.periodEnd)
+  if (!end) return ''
+  const short = name => name.slice(0, 3)
+  const endName = MONTH_NAMES[end.monthIndex % 12]
+  if (!start || start.monthIndex === end.monthIndex) return short(endName)
+  return `${short(MONTH_NAMES[start.monthIndex % 12])}/${short(endName)}`
+}
+
 export function getCardShortLabel(card) {
   if (!card?.name) return 'Cartão'
   return card.lastFour ? `${card.name} •••• ${card.lastFour}` : card.name

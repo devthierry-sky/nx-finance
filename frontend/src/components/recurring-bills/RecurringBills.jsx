@@ -84,7 +84,9 @@ function RecurringBills({
 
                 <div className="recurring-bill-side">
                   <p className="recurring-bill-amount">{currencyFormatter(bill.amount)}</p>
-                  {onTogglePaid && (
+                  {bill.creditCardId ? (
+                    <span className="form-hint" role="status">Automático no cartão</span>
+                  ) : onTogglePaid && (
                     <button
                       type="button"
                       className={`btn btn-sm ${status === 'paid' ? 'btn-secondary' : 'btn-success'}`}

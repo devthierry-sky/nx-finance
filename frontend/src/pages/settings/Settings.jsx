@@ -16,6 +16,7 @@ import {
 } from '../../services/backupService'
 import { readPreferences, savePreferences, applyUiPreferences } from '../../services/preferences'
 import { apiClient } from '../../services/api/apiClient.js'
+import BrowserAlertsCard from '../../components/settings/BrowserAlertsCard.jsx'
 import { useSession } from '../../context/sessionState.js'
 import {
   Button,
@@ -246,6 +247,8 @@ function Settings() {
   const [deletingAccount, setDeletingAccount] = useState(false)
   const [accountSessions, setAccountSessions] = useState([])
   const [auditEvents, setAuditEvents] = useState([])
+  const [showAllSessions, setShowAllSessions] = useState(false)
+  const [showAllSecurityEvents, setShowAllSecurityEvents] = useState(false)
   const [accountToolsLoading, setAccountToolsLoading] = useState(true)
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(Boolean(user?.twoFactorEnabled))
   const [totpEnrollment, setTotpEnrollment] = useState(null)
@@ -470,7 +473,7 @@ function Settings() {
   const handleDownloadCurrentBackup = async () => {
     try {
       const current = await buildBackup()
-      downloadJson(current, `monevo-backup-antes-de-restaurar-${new Date().toISOString().slice(0, 10)}.json`)
+      downloadJson(current, `nx-finance-backup-antes-de-restaurar-${new Date().toISOString().slice(0, 10)}.json`)
       notify('Backup atual baixado.')
     } catch (error) {
       notify(error?.message || 'Não foi possível baixar o backup atual.', { tone: 'error' })
@@ -647,12 +650,12 @@ function Settings() {
         <Card className="settings-card">
           <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}><h3 className="card-title">Sessões ativas</h3><Button variant="danger" size="sm" onClick={revokeAllAccountSessions} disabled={accountToolsLoading || accountSessions.length === 0}>Sair de todas</Button></div>
           <CardContent>
-            <p className="form-hint" style={{ marginTop: 0 }}>Veja onde sua conta está conectada e encerre sessões individualmente ou em todos os dispositivos.</p>
-            {accountToolsLoading ? <p className="form-hint">Carregando…</p> : accountSessions.map(session => <div key={session.id} className="settings-list-row">
+            {accountToolsLoading ? <p className="form-hint">Carregando…</p> : accountSessions.slice(0, showAllSessions ? accountSessions.length : 3).map(session => <div key={session.id} className="settings-list-row">
               <span className="session-description"><strong>{session.id === currentSession?.id ? 'Este dispositivo' : 'Sessão ativa'}</strong><small>Criada em {new Date(session.createdAt).toLocaleString('pt-BR')} · expira em {new Date(session.expiresAt).toLocaleDateString('pt-BR')}</small></span>
               {session.id !== currentSession?.id && <Button variant="ghost" size="sm" onClick={() => revokeAccountSession(session.id)}>Encerrar</Button>}
             </div>)}
             {!accountToolsLoading && accountSessions.length === 0 && <p className="form-hint">Nenhuma sessão ativa encontrada.</p>}
+            {!accountToolsLoading && accountSessions.length > 3 && <Button variant="ghost" size="sm" onClick={() => setShowAllSessions(value => !value)}>{showAllSessions ? 'Mostrar menos' : `Ver todas (${accountSessions.length})`}</Button>}
           </CardContent>
         </Card>
       </section>
@@ -661,8 +664,8 @@ function Settings() {
         <Card className="settings-card">
           <div className="card-header"><h3 className="card-title">Histórico de segurança</h3></div>
           <CardContent>
-            <p className="form-hint" style={{ marginTop: 0 }}>Entradas recentes de login, importação e exportação de dados, redefinição e exclusão da conta.</p>
-            {accountToolsLoading ? <p className="form-hint">Carregando…</p> : auditEvents.length ? auditEvents.map(event => <div key={event.id} className="settings-list-row"><span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, width: '100%', flexWrap: 'wrap' }}><strong>{({ 'auth.password_login': 'Login com senha', 'auth.sessions_revoked_all': 'Todas as sessões encerradas', 'auth.registered': 'Conta criada', 'auth.oidc_login': 'Login com Google', 'auth.totp_enabled': 'Verificação em duas etapas ativada', 'auth.totp_disabled': 'Verificação em duas etapas desativada', 'transaction.created': 'Movimentação criada', 'transaction.updated': 'Movimentação editada', 'transaction.deleted': 'Movimentação excluída', 'category.created': 'Categoria criada', 'category.updated': 'Categoria editada', 'category.deleted': 'Categoria excluída', 'budget.created': 'Orçamento criado', 'budget.updated': 'Orçamento editado', 'budget.deleted': 'Orçamento excluído', 'goal.created': 'Meta criada', 'goal.updated': 'Meta editada', 'goal.deleted': 'Meta excluída', 'recurring_bill.created': 'Conta recorrente criada', 'recurring_bill.updated': 'Conta recorrente editada', 'recurring_bill.deleted': 'Conta recorrente excluída', 'credit_card.created': 'Cartão criado', 'credit_card.updated': 'Cartão editado', 'credit_card.deleted': 'Cartão excluído', 'credit_card_invoice.paid': 'Fatura paga', 'credit_card_invoice.reopened': 'Fatura voltou para pendente', 'investment.created': 'Investimento criado', 'investment.updated': 'Investimento editado', 'investment.deleted': 'Investimento excluído', 'investment_income.created': 'Provento criado', 'investment_income.updated': 'Provento editado', 'investment_income.deleted': 'Provento excluído', 'investment_transaction.created': 'Operação de investimento criada', 'investment_transaction.updated': 'Operação de investimento editada', 'investment_transaction.deleted': 'Operação de investimento excluída', 'investment_allocation.updated': 'Alocação de investimentos atualizada', 'recurring_bill.occurrence_paid': 'Conta recorrente marcada como paga', 'recurring_bill.occurrence_unpaid': 'Conta recorrente marcada como pendente', 'recurring_bill.occurrence_amount_updated': 'Valor de ocorrência atualizado', 'data.export': 'Exportação de dados', 'data.import': 'Importação de dados', 'data.reset': 'Dados redefinidos', 'account.delete_requested': 'Exclusão da conta solicitada' })[event.action] || event.action}</strong><small>{new Date(event.createdAt).toLocaleString('pt-BR')}</small></span></div>) : <p className="form-hint">Nenhum evento registrado ainda.</p>}
+            {accountToolsLoading ? <p className="form-hint">Carregando…</p> : auditEvents.length ? auditEvents.slice(0, showAllSecurityEvents ? auditEvents.length : 5).map(event => <div key={event.id} className="settings-list-row"><span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, width: '100%', flexWrap: 'wrap' }}><strong>{({ 'auth.password_login': 'Login com senha', 'auth.sessions_revoked_all': 'Todas as sessões encerradas', 'auth.registered': 'Conta criada', 'auth.oidc_login': 'Login com Google', 'auth.totp_enabled': 'Verificação em duas etapas ativada', 'auth.totp_disabled': 'Verificação em duas etapas desativada', 'transaction.created': 'Movimentação criada', 'transaction.updated': 'Movimentação editada', 'transaction.deleted': 'Movimentação excluída', 'category.created': 'Categoria criada', 'category.updated': 'Categoria editada', 'category.deleted': 'Categoria excluída', 'budget.created': 'Orçamento criado', 'budget.updated': 'Orçamento atualizado', 'budget.deleted': 'Orçamento excluído', 'goal.created': 'Meta criada', 'goal.updated': 'Meta editada', 'goal.deleted': 'Meta excluída', 'recurring_bill.created': 'Conta recorrente criada', 'recurring_bill.updated': 'Conta recorrente editada', 'recurring_bill.deleted': 'Conta recorrente excluída', 'credit_card.created': 'Cartão criado', 'credit_card.updated': 'Cartão editado', 'credit_card.deleted': 'Cartão excluído', 'credit_card_invoice.paid': 'Fatura paga', 'credit_card_invoice.reopened': 'Fatura voltou para pendente', 'investment.created': 'Investimento criado', 'investment.updated': 'Investimento atualizado', 'investment.deleted': 'Investimento excluído', 'investment_income.created': 'Provento criado', 'investment_income.updated': 'Provento editado', 'investment_income.deleted': 'Provento excluído', 'investment_transaction.created': 'Operação de investimento criada', 'investment_transaction.updated': 'Operação de investimento atualizada', 'investment_transaction.deleted': 'Operação de investimento excluída', 'investment_allocation.updated': 'Alocação de investimentos atualizada', 'recurring_bill.occurrence_paid': 'Conta recorrente marcada como paga', 'recurring_bill.occurrence_unpaid': 'Conta recorrente marcada como pendente', 'recurring_bill.occurrence_amount_updated': 'Valor de ocorrência atualizado', 'data.export': 'Exportação de dados', 'data.import': 'Importação de dados', 'data.reset': 'Dados redefinidos', 'account.delete_requested': 'Exclusão da conta solicitada' })[event.action] || event.action}</strong><small>{new Date(event.createdAt).toLocaleString('pt-BR')}</small></span></div>) : <p className="form-hint">Nenhum evento registrado ainda.</p>}
+            {!accountToolsLoading && auditEvents.length > 5 && <Button variant="ghost" size="sm" onClick={() => setShowAllSecurityEvents(value => !value)}>{showAllSecurityEvents ? 'Mostrar menos' : `Ver histórico completo (${auditEvents.length})`}</Button>}
           </CardContent>
         </Card>
       </section>
@@ -880,6 +883,8 @@ function Settings() {
           </CardContent>
         </Card>
       </section>
+
+      <BrowserAlertsCard />
 
       <Modal
         isOpen={isDataModalOpen}

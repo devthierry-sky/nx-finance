@@ -32,7 +32,7 @@ test('getMonthTotals soma apenas o mês, em centavos e ignorando investimentos',
 
   const totals = getMonthTotals(transactions, '2026-11')
 
-  assert.deepEqual(totals, { income: 5000, expense: 1234.86, balance: 3765.14 })
+  assert.deepEqual(totals, { income: 5000, expense: 1234.86, cardPayments: 0, balance: 3765.14 })
 })
 
 test('getComparison cobre alta, queda, estável e ausência de base', () => {
@@ -102,14 +102,15 @@ test('getMonthlyTrend retorna meses em ordem cronológica terminando no mês esc
     trend.map(item => item.month),
     ['2025-09', '2025-10', '2025-11', '2025-12', '2026-01', '2026-02']
   )
-  assert.deepEqual(trend[0], { month: '2025-09', income: 1000, expense: 400, balance: 600 })
+  assert.deepEqual(trend[0], { month: '2025-09', income: 1000, expense: 400, cardPayments: 0, balance: 600 })
   assert.deepEqual(trend[trend.length - 1], {
     month: '2026-02',
     income: 2000,
     expense: 500,
+    cardPayments: 0,
     balance: 1500
   })
-  assert.deepEqual(trend[1], { month: '2025-10', income: 0, expense: 0, balance: 0 })
+  assert.deepEqual(trend[1], { month: '2025-10', income: 0, expense: 0, cardPayments: 0, balance: 0 })
   assert.equal(trend.length, 6)
 })
 

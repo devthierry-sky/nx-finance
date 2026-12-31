@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { CreditCard, RefreshCw, Plus, ShoppingCart, FileText, Pencil } from 'lucide-react'
 import { apiClient } from '../services/api/apiClient'
+import { dataService } from '../services/dataService'
 import { useAsyncData } from '../hooks/useAsyncData'
-import { Button, Card, ErrorState, Input, useFeedback } from '../components/common'
+import { Button, Card, ErrorState, Input, Modal, useFeedback } from '../components/common'
 import CreditCardInvoices from '../components/settings/CreditCardInvoices'
 import { TransactionFormModal } from '../components/transactions/TransactionFormModal'
-import { getCardShortLabel, summarizeInvoices } from '../services/creditCardInvoices'
+import { getCardShortLabel, getInvoicePeriodLabel, summarizeInvoices } from '../services/creditCardInvoices'
 import MonthSelector from '../components/dashboard/MonthSelector'
 import '../App.css'
 
@@ -44,7 +45,9 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
   const { confirm, notify } = useFeedback()
   const [status, setStatus] = useState('all')
   const [cardFilter, setCardFilter] = useState('all')
-  const [from, setFrom] = useState(() => shiftMonth(currentMonth(), -12))
+  // Padrão: só o ciclo atual (a fatura que fecha neste mês e a aberta que
+  // fecha no próximo); meses anteriores só ampliando De/Até.
+  const [from, setFrom] = useState(() => currentMonth())
   const [to, setTo] = useState(() => shiftMonth(currentMonth(), 1))
   const [showCardForm, setShowCardForm] = useState(false)
   const [editingCardId, setEditingCardId] = useState(null)
@@ -52,15 +55,36 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
   const [savingCard, setSavingCard] = useState(false)
   const [purchaseOpen, setPurchaseOpen] = useState(false)
   const [purchaseCardId, setPurchaseCardId] = useState('')
+  const [paymentModal, setPaymentModal] = useState(null)
+  const [paymentAmountInput, setPaymentAmountInput] = useState('')
+  const [submittingPayment, setSubmittingPayment] = useState(false)
   const periodTooWide = monthIndex(to) - monthIndex(from) > 36
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
     if (periodTooWide) throw new Error('O intervalo máximo para consulta é de 37 meses.')
-    const [invoices, cards] = await Promise.all([
+    const [invoices, cards, allTransactions] = await Promise.all([
       apiClient.get(`/credit-cards/invoices?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { signal }),
-      apiClient.get('/credit-cards', { signal })
+      apiClient.get('/credit-cards', { signal }),
+      dataService.transactions.getAll({ signal })
     ])
+    const paidByKey = new Map()
+    for (const tx of Array.isArray(allTransactions) ? allTransactions : []) {
+      const desc = String(tx?.description || '')
+      if (!desc.startsWith('Pagamento parcial fatura ')) continue
+      paidByKey.set(desc, (paidByKey.get(desc) || 0) + Math.abs(Number(tx.amount) || 0))
+    }
+    const enrichedInvoices = (Array.isArray(invoices) ? invoices : []).map(inv => {
+      const key = `Pagamento parcial fatura ${inv.cardName} (${inv.periodEnd})`
+      const partialPaid = Math.round((paidByKey.get(key) || 0) * 100) / 100
+      const total = Math.round((Number(inv.total) || 0) * 100) / 100
+      const remainingAmount = Math.max(Math.round((total - partialPaid) * 100) / 100, 0)
+      return {
+        ...inv,
+        partialPaid,
+        remainingAmount
+      }
+    })
     return {
-      invoices: Array.isArray(invoices) ? invoices : [],
+      invoices: enrichedInvoices,
       cards: Array.isArray(cards) ? cards : []
     }
   }, [from, to])
@@ -79,20 +103,75 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
   const togglePaid = async invoice => {
     const paid = invoice.status !== 'paid'
     if (paid) {
-      const confirmed = await confirm({
-        title: 'Marcar fatura como paga?',
-        message: `${invoice.cardName} · fecha ${dateLabel(invoice.periodEnd)} · venceu/vence ${dateLabel(invoice.dueDate)}. Total: ${money(invoice.total)}.`,
-        confirmText: 'Marcar como paga',
-        cancelText: 'Cancelar',
-        variant: 'primary'
-      })
-      if (!confirmed) return
+      const currentDue = invoice.partialPaid > 0 ? invoice.remainingAmount : invoice.total
+      setPaymentModal(invoice)
+      setPaymentAmountInput(Number(currentDue || 0).toFixed(2))
+      return
     }
     try {
-      await apiClient.patch(`/credit-cards/invoices/${invoice.creditCardId}/${invoice.periodEnd}/payment`, { paid })
+      await apiClient.patch(`/credit-cards/invoices/${invoice.creditCardId}/${invoice.periodEnd}/payment`, { paid: false })
       await reload()
-      notify(paid ? 'Fatura marcada como paga.' : 'Fatura voltou para pendente.')
+      window.dispatchEvent(new CustomEvent('nx-finance:invoice-payments-updated'))
+      notify('Fatura voltou para pendente.')
     } catch (requestError) { notify(requestError.message, { tone: 'error' }) }
+  }
+
+  const confirmInvoicePayment = async event => {
+    event.preventDefault()
+    if (!paymentModal) return
+    const total = Number(paymentModal.total) || 0
+    const dueNow = paymentModal.partialPaid > 0 ? Number(paymentModal.remainingAmount) : total
+    const parsedAmount = Number(String(paymentAmountInput).replace(',', '.'))
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      notify('Informe um valor válido maior que zero.', { tone: 'error' })
+      return
+    }
+    const payingNow = Math.min(Math.round(parsedAmount * 100) / 100, dueNow)
+    const remaining = Math.max(Math.round((dueNow - payingNow) * 100) / 100, 0)
+
+    setSubmittingPayment(true)
+    try {
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+      if (remaining > 0) {
+        await dataService.transactions.create({
+          description: `Pagamento parcial fatura ${paymentModal.cardName} (${paymentModal.periodEnd})`,
+          amount: payingNow,
+          type: 'expense',
+          date: today,
+          categoryId: null,
+          creditCardId: null,
+          notes: `Restante da fatura: ${money(remaining)}`
+        })
+        notify(`Pagamento parcial de ${money(payingNow)} lançado! Restam ${money(remaining)} na fatura.`)
+      } else {
+        await apiClient.patch(`/credit-cards/invoices/${paymentModal.creditCardId}/${paymentModal.periodEnd}/payment`, { paid: true })
+        notify('Fatura marcada como paga.')
+      }
+      setPaymentModal(null)
+      await reload()
+      window.dispatchEvent(new CustomEvent('nx-finance:invoice-payments-updated'))
+    } catch (requestError) {
+      notify(requestError.message || 'Não foi possível registrar o pagamento.', { tone: 'error' })
+    } finally {
+      setSubmittingPayment(false)
+    }
+  }
+
+  const deleteInvoice = async invoice => {
+    const confirmed = await confirm({
+      title: 'Excluir fatura e compras?',
+      message: `Isso apagará permanentemente ${invoice.transactions.length} ${invoice.transactions.length === 1 ? 'movimentação deste ciclo' : 'movimentações deste ciclo'} de ${invoice.cardName}. Elas também sairão de Contas futuras.`,
+      confirmText: 'Excluir fatura e compras',
+      cancelText: 'Cancelar',
+      variant: 'danger'
+    })
+    if (!confirmed) return
+    try {
+      await apiClient.delete(`/credit-cards/invoices/${invoice.creditCardId}/${invoice.periodEnd}`)
+      await reload()
+      window.dispatchEvent(new CustomEvent('nx-finance:invoice-payments-updated'))
+      notify('Fatura e compras excluídas.')
+    } catch (requestError) { notify(requestError.message || 'Não foi possível excluir a fatura.', { tone: 'error' }) }
   }
 
   const submitCard = async event => {
@@ -134,7 +213,7 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
   const clearFilters = () => {
     setStatus('all')
     setCardFilter('all')
-    setFrom(shiftMonth(currentMonth(), -12))
+    setFrom(currentMonth())
     setTo(shiftMonth(currentMonth(), 1))
   }
 
@@ -145,7 +224,7 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
       <header className="page-header invoice-page-header">
         <div className="page-header-content">
           <h1 className="page-header-title">Faturas de cartões</h1>
-          <p className="page-header-subtitle">Compras feitas no cartão, agrupadas pelo fechamento de cada cartão — com vencimento, limite e pagamento.</p>
+          <p className="page-header-subtitle">Compras agrupadas por cartão e ciclo.</p>
         </div>
         <div className="page-header-actions invoice-page-actions">
           <Button variant="secondary" onClick={() => void reload()} loading={loading}><RefreshCw size={16} aria-hidden="true" /> Atualizar</Button>
@@ -223,27 +302,35 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
             return (
               <article key={card.id} className="invoice-card-tile">
                 <div className="invoice-card-tile-head">
-                  <strong>{getCardShortLabel(card)}</strong>
-                  {card.brand && <span className="form-hint">{card.brand}</span>}
+                  <strong title={getCardShortLabel(card)}>{getCardShortLabel(card)}</strong>
+                  {card.brand && <span className="invoice-card-brand-chip">{card.brand}</span>}
                 </div>
                 <p className="invoice-card-tile-meta">
                   Fecha dia {card.closingDay} · vence dia {card.dueDay}
-                  {limit != null ? ` · limite ${money(limit)}` : ''}
+                  {limit != null && <><br />Limite {money(limit)}</>}
                 </p>
-                <p className="invoice-card-tile-open">
-                  {openInvoice
-                    ? <>Fatura aberta: <strong>{money(openInvoice.total)}</strong> ({openInvoice.transactions.length} {openInvoice.transactions.length === 1 ? 'compra' : 'compras'}) · fecha {dateLabel(openInvoice.periodEnd)}</>
-                    : 'Sem compras no ciclo aberto'}
-                </p>
+                {openInvoice ? (
+                  <div className="invoice-card-tile-open">
+                    <span className="invoice-card-tile-open-label">Fatura aberta</span>
+                    <strong className="invoice-card-tile-open-value">{money(openInvoice.total)}</strong>
+                    <span className="invoice-card-tile-open-meta">
+                      {openInvoice.transactions.length} {openInvoice.transactions.length === 1 ? 'compra' : 'compras'} · fecha {dateLabel(openInvoice.periodEnd)}
+                    </span>
+                  </div>
+                ) : (
+                  <p className="invoice-card-tile-empty">Sem compras no ciclo aberto</p>
+                )}
                 {usage != null && (
                   <div className="invoice-card-usage" role="img" aria-label={`${Math.round(usage)}% do limite usado na fatura aberta`}>
                     <span style={{ width: `${usage}%` }} />
                   </div>
                 )}
-                <Button variant="secondary" size="sm" onClick={() => openPurchase(card.id)}>
-                  <ShoppingCart size={14} aria-hidden="true" /> Nova compra neste cartão
-                </Button>
-                <Button variant="secondary" size="sm" onClick={() => editCard(card)} aria-label={`Editar cartão ${card.name}`}><Pencil size={14} aria-hidden="true" /> Editar cartão</Button>
+                <div className="invoice-card-tile-actions">
+                  <Button variant="secondary" size="sm" onClick={() => openPurchase(card.id)}>
+                    <ShoppingCart size={14} aria-hidden="true" /> Nova compra neste cartão
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => editCard(card)} aria-label={`Editar cartão ${card.name}`} title="Editar cartão"><Pencil size={14} aria-hidden="true" /><span className="sr-only">Editar cartão</span></Button>
+                </div>
               </article>
             )
           })}
@@ -289,7 +376,7 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
           )}
         </div>
         {error ? <ErrorState message={error.message} onRetry={() => void reload()} /> : visible.length > 0 || loading ? (
-          <CreditCardInvoices invoices={visible} loading={loading} onTogglePaid={togglePaid} />
+          <CreditCardInvoices invoices={visible} loading={loading} onTogglePaid={togglePaid} onDelete={deleteInvoice} />
         ) : invoices.length === 0 && cards.length > 0 ? (
           <div className="invoice-empty" role="status">
             <CreditCard size={28} aria-hidden="true" />
@@ -322,6 +409,61 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
         defaultCreditCardId={purchaseCardId}
         onSaved={async () => { setPurchaseOpen(false); await reload() }}
       />
+
+      <Modal
+        isOpen={Boolean(paymentModal)}
+        onClose={() => { if (!submittingPayment) setPaymentModal(null) }}
+        title="Pagar fatura"
+        size="sm"
+      >
+        {paymentModal && (() => {
+          const total = Number(paymentModal.total) || 0
+          const parsed = Number(String(paymentAmountInput).replace(',', '.'))
+          const valid = Number.isFinite(parsed) && parsed > 0
+          const payingNow = valid ? Math.min(Math.round(parsed * 100) / 100, total) : 0
+          const remaining = Math.max(Math.round((total - payingNow) * 100) / 100, 0)
+          return (
+            <form onSubmit={confirmInvoicePayment} noValidate style={{ display: 'grid', gap: '12px' }}>
+              <p className="form-hint" style={{ margin: 0 }}>
+                <strong>{paymentModal.cardName}</strong> — {getInvoicePeriodLabel(paymentModal)} · vence {dateLabel(paymentModal.dueDate)}.
+              </p>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem' }}>
+                <span style={{ color: 'var(--color-text-secondary)' }}>Total da fatura</span>
+                <strong>{money(total)}</strong>
+              </div>
+              <Input
+                label="Valor a pagar agora (R$)"
+                type="number"
+                step="0.01"
+                min="0.01"
+                max={total}
+                value={paymentAmountInput}
+                onChange={(e) => setPaymentAmountInput(e.target.value)}
+                required
+              />
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', padding: '10px 12px', borderRadius: '8px', background: 'var(--color-bg-secondary)' }}>
+                <span style={{ color: 'var(--color-text-secondary)' }}>Restante após pagamento</span>
+                <strong style={{ color: remaining > 0 ? 'var(--color-warning)' : 'var(--color-success)' }}>
+                  {money(remaining)}
+                </strong>
+              </div>
+              {remaining > 0 && (
+                <p className="form-hint" style={{ margin: 0 }}>
+                  Será lançada uma despesa de <strong>{money(payingNow)}</strong> em Movimentações descontando do saldo do mês.
+                </p>
+              )}
+              <div className="card-footer">
+                <Button variant="secondary" type="button" onClick={() => setPaymentModal(null)} disabled={submittingPayment}>
+                  Cancelar
+                </Button>
+                <Button variant="primary" type="submit" loading={submittingPayment} disabled={!valid}>
+                  {remaining > 0 ? 'Lançar pagamento parcial' : 'Marcar como paga'}
+                </Button>
+              </div>
+            </form>
+          )
+        })()}
+      </Modal>
     </section>
   )
 }

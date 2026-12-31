@@ -126,7 +126,8 @@ const transactionPayload = transaction => ({
     ? dateOnly(transaction.recurringOccurrenceDate)
     : null,
   investmentId: transaction.investmentId ?? null,
-  creditCardId: transaction.creditCardId ?? null
+  creditCardId: transaction.creditCardId ?? null,
+  endDate: transaction.endDate ? dateOnly(transaction.endDate) : null
 })
 
 const billPayload = bill => ({
@@ -134,6 +135,7 @@ const billPayload = bill => ({
   amount: Number(bill.amount),
   amountMode: bill.amountMode === 'variable' ? 'variable' : 'fixed',
   categoryId: bill.categoryId || null,
+  creditCardId: bill.creditCardId || null,
   dueDay: Number(bill.dueDay),
   frequency: bill.frequency,
   startDate: dateOnly(bill.startDate),
@@ -174,6 +176,11 @@ export const dataService = {
 
   creditCards: {
     getAll: async options => asList(await apiClient.get('/credit-cards', options)),
+    getInvoicePayments: async (fromMonth, toMonth, options) =>
+      asList(await apiClient.get(
+        `/credit-cards/invoice-payments?from=${encodeURIComponent(fromMonth)}&to=${encodeURIComponent(toMonth)}`,
+        options
+      )),
     create: card => apiClient.post('/credit-cards', card),
     update: (id, card) => apiClient.put(`/credit-cards/${id}`, card),
     delete: id => apiClient.delete(`/credit-cards/${id}`)
@@ -215,6 +222,10 @@ export const dataService = {
       normalizeTransaction(
         await apiClient.post('/transactions', transactionPayload(transaction))
       ),
+    createInstallments: async transactions =>
+      asList(await apiClient.post('/transactions/installments', {
+        transactions: transactions.map(transactionPayload)
+      })).map(normalizeTransaction),
     update: async (id, updates) => {
       const current = await apiClient.get(`/transactions/${id}`)
       const merged = { ...current, ...updates }
@@ -385,7 +396,7 @@ export const dataService = {
   },
 
   marketData: {
-    refreshQuotes: () => apiClient.post('/market-data/quotes/refresh', { force: false }, { timeoutMs: 120000 }),
+    refreshQuotes: (force = false) => apiClient.post('/market-data/quotes/refresh', { force }, { timeoutMs: 120000 }),
     getQuote: (ticker, options) => apiClient.get(`/market-data/quotes/${encodeURIComponent(ticker)}`, options),
     getPriceHistory: async (investmentId, options) =>
       asList(await apiClient.get(`/market-data/investments/${investmentId}/price-history`, options)),

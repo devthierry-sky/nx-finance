@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarDays, CalendarRange, Check, ChevronDown, Trash2 } from 'lucide-react'
+import { CalendarDays, CalendarRange, Check, ChevronDown } from 'lucide-react'
 import { dataService } from '../services/dataService'
+import { apiClient } from '../services/api/apiClient'
 import { useAsyncData } from '../hooks/useAsyncData'
 import { useMonth } from '../context/monthState'
 import { useValueVisibility, maskValue } from '../context/valueVisibility'
@@ -15,15 +16,15 @@ import {
 import {
   ErrorState,
   Skeleton,
-  Button,
-  useFeedback
+  Button
 } from '../components/common'
 
 const EMPTY_DATA = {
   transactions: [],
   bills: [],
   categories: [],
-  creditCards: []
+  creditCards: [],
+  invoices: []
 }
 
 function formatMonthBarLabel(monthYear) {
@@ -45,7 +46,6 @@ function formatShortDayMonth(dateString) {
 }
 
 function FutureBillsPage({ onNavigate }) {
-  const { confirm, notify } = useFeedback()
   const { month: mesSelecionado } = useMonth()
   const { hideValues } = useValueVisibility()
   const [selectedMonth, setSelectedMonth] = useState(mesSelecionado)
@@ -54,27 +54,42 @@ function FutureBillsPage({ onNavigate }) {
   const monthTriggerRef = useRef(null)
   const monthOptionRefs = useRef([])
   const [sourceFilter, setSourceFilter] = useState('all')
-  const [deletingId, setDeletingId] = useState(null)
 
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
     const endMonth = shiftMonth(mesSelecionado, 11)
-    const [transactions, bills, categories, creditCards] = await Promise.all([
-      dataService.transactions.getRange(shiftMonth(mesSelecionado, -1), endMonth, { signal }),
+    const invoicesFrom = shiftMonth(mesSelecionado, -2)
+    const invoicesTo = shiftMonth(mesSelecionado, 12)
+    const [transactions, bills, categories, creditCards, invoices] = await Promise.all([
+      dataService.transactions.getRange(invoicesFrom, endMonth, { signal }),
       dataService.recurringBills.getAll({ signal }),
       dataService.categories.getAll({ signal }),
-      dataService.creditCards.getAll({ signal })
+      dataService.creditCards.getAll({ signal }),
+      // Falha aqui não derruba a página: sem o estado pago, nada é excluído.
+      apiClient.get(`/credit-cards/invoices?from=${invoicesFrom}&to=${invoicesTo}`, { signal }).catch(() => [])
     ])
-    return { transactions, bills, categories, creditCards }
+    return { transactions, bills, categories, creditCards, invoices }
   }, [mesSelecionado])
+
+  useEffect(() => {
+    const refreshInvoices = () => { void reload() }
+    window.addEventListener('nx-finance:invoice-payments-updated', refreshInvoices)
+    return () => window.removeEventListener('nx-finance:invoice-payments-updated', refreshInvoices)
+  }, [reload])
 
   const transactions = data?.transactions ?? EMPTY_DATA.transactions
   const bills = data?.bills ?? EMPTY_DATA.bills
   const categories = data?.categories ?? EMPTY_DATA.categories
   const creditCards = data?.creditCards ?? EMPTY_DATA.creditCards
+  const paidInvoiceKeys = useMemo(
+    () => new Set((data?.invoices ?? EMPTY_DATA.invoices)
+      .filter(invoice => invoice.status === 'paid')
+      .map(invoice => `${invoice.creditCardId}:${invoice.periodEnd}`)),
+    [data]
+  )
 
   const forecast = useMemo(
-    () => getFutureMonthsForecast(transactions, bills, categories, mesSelecionado, 12, creditCards),
-    [transactions, bills, categories, mesSelecionado, creditCards]
+    () => getFutureMonthsForecast(transactions, bills, categories, mesSelecionado, 12, creditCards, paidInvoiceKeys),
+    [transactions, bills, categories, mesSelecionado, creditCards, paidInvoiceKeys]
   )
   const monthOptionsByYear = useMemo(() => {
     const groups = new Map()
@@ -162,55 +177,6 @@ function FutureBillsPage({ onNavigate }) {
   )
 
   const formatMoney = (value) => maskValue(formatCurrency(Number(value) || 0), hideValues)
-
-  const handleDeleteItem = async (item) => {
-    if (item.source !== 'scheduled' || deletingId) return
-    setDeletingId(item.id)
-    try {
-      await dataService.transactions.delete(item.id)
-      notify('Lançamento excluído.', { tone: 'info' })
-      reload()
-    } finally {
-      setDeletingId(null)
-    }
-  }
-
-  const getSeriesMatches = (item) => {
-    const match = /^(.*)\s\(\d+\/(\d+)\)$/.exec(String(item.description || ''))
-    if (!match) return []
-    const [, baseDesc, totalStr] = match
-    const seriesRe = new RegExp(`^${baseDesc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s\\(\\d+/${totalStr}\\)$`)
-    return transactions.filter(tx =>
-      tx?.type === 'expense' &&
-      (tx.categoryId || null) === (item.categoryId || null) &&
-      seriesRe.test(String(tx.description || ''))
-    )
-  }
-
-  const handleDeleteSeries = async (item) => {
-    const matches = getSeriesMatches(item)
-    if (matches.length <= 1 || deletingId) return
-
-    const ok = await confirm({
-      title: 'Excluir todas as parcelas',
-      message: `Deseja excluir todas as ${matches.length} parcelas desta compra?`,
-      confirmLabel: 'Excluir tudo',
-      cancelLabel: 'Cancelar',
-      variant: 'danger'
-    })
-    if (!ok) return
-
-    setDeletingId(item.id)
-    try {
-      for (const tx of matches) {
-        await dataService.transactions.delete(tx.id)
-      }
-      notify(`${matches.length} parcelas excluídas.`, { tone: 'info' })
-      reload()
-    } finally {
-      setDeletingId(null)
-    }
-  }
 
   return (
     <div className="page-container future-bills-page">
@@ -344,6 +310,7 @@ function FutureBillsPage({ onNavigate }) {
               <Button size="sm" variant="secondary" onClick={() => onNavigate?.('transactions')}>Adicionar movimentação</Button>
             </div>}
 
+            <div key={activeMonth} className="future-month-content" aria-live="polite">
             <div className="future-hero-summary">
               <span className="future-hero-kicker">
                 {activeMonthData.total > 0 ? 'Despesas previstas' : activeMonthData.incomeTotal > 0 ? 'Receitas previstas' : 'Movimentações previstas'}
@@ -385,13 +352,6 @@ function FutureBillsPage({ onNavigate }) {
               </button>
               <button
                 type="button"
-                className={`future-filter-pill ${sourceFilter === 'scheduled' ? 'is-active' : ''}`}
-                onClick={() => setSourceFilter('scheduled')}
-              >
-                Parcelamentos / Agendadas
-              </button>
-              <button
-                type="button"
                 className={`future-filter-pill ${sourceFilter === 'recurring' ? 'is-active' : ''}`}
                 onClick={() => setSourceFilter('recurring')}
               >
@@ -425,43 +385,33 @@ function FutureBillsPage({ onNavigate }) {
               </div>
             ) : (
               <ul className="future-items-list">
-                    {filteredItems.map((item) => (
-                  <li key={item.id} className={`future-item-row ${item.source === 'income' ? 'is-income' : ''}`}>
+                    {filteredItems.map((item, index) => (
+                  <li
+                    key={item.id}
+                    className={`future-item-row ${item.source === 'income' ? 'is-income' : ''}`}
+                    style={{ animationDelay: `${Math.min(index, 5) * 28}ms` }}
+                  >
                     <span className="future-item-date">{formatShortDayMonth(item.date)}</span>
                     <div className="future-item-main">
-                      <span className="future-item-title">{item.description}</span>
+                      <span className="future-item-title-row">
+                        <span className="future-item-title">{item.description}</span>
+                        {item.purchaseLabel && (
+                          <span className="future-item-purchase-chip" title="Mês da compra no cartão (parcelas: da primeira à última)">
+                            {item.purchaseLabel}
+                          </span>
+                        )}
+                      </span>
                       <span className="future-item-sub">{item.categoryName}</span>
                     </div>
-                    <span className="future-item-amount">{item.source === 'income' ? '+' : ''}{formatMoney(item.amount)}</span>
-                    {item.source === 'scheduled' && (
-                      <div className="future-item-actions">
-                        {getSeriesMatches(item).length > 1 && (
-                          <button
-                            type="button"
-                            className="future-item-delete-series"
-                            onClick={() => handleDeleteSeries(item)}
-                            disabled={deletingId === item.id}
-                            title="Excluir todas as parcelas"
-                          >
-                            Excluir todas
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="future-item-delete"
-                          onClick={() => handleDeleteItem(item)}
-                          disabled={deletingId === item.id}
-                          aria-label={`Excluir ${item.description}`}
-                          title="Excluir apenas este mês"
-                        >
-                          <Trash2 size={15} aria-hidden="true" />
-                        </button>
-                      </div>
-                    )}
+                    <span className="future-item-amount">
+                      {item.source === 'income' ? '+' : item.amount < 0 ? '−' : ''}
+                      {formatMoney(Math.abs(item.amount))}
+                    </span>
                   </li>
                 ))}
               </ul>
             )}
+            </div>
           </>
         )}
       </div>

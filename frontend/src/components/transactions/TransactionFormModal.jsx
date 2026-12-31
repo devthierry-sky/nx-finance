@@ -6,7 +6,8 @@ import { dataService } from '../../services/dataService'
 import { getCardOptionLabel, getInvoicePeriodFor } from '../../services/creditCardInvoices'
 import {
   buildMonthlyInstallmentDates,
-  formatInstallmentDescription
+  formatInstallmentDescription,
+  hasInstallmentSuffix
 } from '../../services/transactionInstallments'
 import {
   Button,
@@ -17,8 +18,7 @@ import {
 } from '../common'
 
 function getTodayString() {
-  const today = new Date()
-  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
 }
 
 function createEmptyForm(type = 'expense', creditCardId = '') {
@@ -134,8 +134,12 @@ function TransactionFormContent({
     if (!formData.type) newErrors.type = 'Selecione o tipo'
     if (!formData.categoryId) newErrors.categoryId = 'Crie uma categoria antes de salvar esta movimentação.'
     if (!formData.date) newErrors.date = 'Informe a data'
+    if (!transaction && !formData.endDate && formData.date > getTodayString()) newErrors.date = 'Para lançar uma data futura, informe também a data final.'
     if (!transaction && formData.endDate && formData.date && formData.endDate < formData.date) {
       newErrors.endDate = 'A data final não pode ser anterior à data inicial.'
+    }
+    if (!transaction && formData.endDate && hasInstallmentSuffix(formData.description)) {
+      newErrors.description = 'Remova a numeração existente da descrição antes de criar um novo parcelamento.'
     }
     setErrors(newErrors)
     return Object.keys(newErrors).length === 0
@@ -153,7 +157,15 @@ function TransactionFormContent({
       categoryId: formData.categoryId,
       date: formData.date,
       notes: formData.notes.trim(),
-      creditCardId: formData.type === 'expense' ? formData.creditCardId || null : null
+      creditCardId: formData.type === 'expense' ? formData.creditCardId || null : null,
+      ...(transaction?.id ? {} : { endDate: formData.endDate || null }),
+      // Ao editar, o vínculo com a ocorrência/investimento é preservado:
+      // omiti-lo faria o backend tratar a edição como remoção do vínculo.
+      ...(transaction?.id ? {
+        recurringBillId: transaction.recurringBillId || null,
+        recurringOccurrenceDate: transaction.recurringOccurrenceDate || null,
+        investmentId: transaction.investmentId || null
+      } : {})
     }
 
     setIsSaving(true)
@@ -164,14 +176,14 @@ function TransactionFormContent({
       if (transaction?.id) {
         savedTransaction = await dataService.transactions.update(transaction.id, transactionData)
       } else if (installmentDates.length > 1) {
-        for (let index = 0; index < installmentDates.length; index++) {
-          const created = await dataService.transactions.create({
+        const created = await dataService.transactions.createInstallments(
+          installmentDates.map((date, index) => ({
             ...transactionData,
             description: formatInstallmentDescription(baseDescription, index, installmentDates.length),
-            date: installmentDates[index]
-          })
-          if (index === 0) savedTransaction = created
-        }
+            date
+          }))
+        )
+        savedTransaction = created[0]
       } else {
         savedTransaction = await dataService.transactions.create(transactionData)
       }
@@ -192,8 +204,9 @@ function TransactionFormContent({
       onClose={onClose}
       title={transaction?.id ? 'Editar movimentação' : 'Nova movimentação'}
       size="md"
+      className="transaction-form-modal"
     >
-      <form onSubmit={handleSubmit} noValidate>
+      <form className="transaction-form" onSubmit={handleSubmit} noValidate>
         <Input
           name="description"
           label="Descrição"
@@ -208,6 +221,7 @@ function TransactionFormContent({
             name="date"
             label={transaction?.id ? 'Data' : 'Data inicial'}
             type="date"
+            max={!transaction?.id && !formData.endDate ? getTodayString() : undefined}
             value={formData.date}
             onChange={(e) => setFormData({ ...formData, date: e.target.value })}
             error={errors.date}
@@ -227,7 +241,7 @@ function TransactionFormContent({
         </div>
         {installmentDates.length > 1 && (
           <p className="form-hint" role="status">
-            Serão lançadas {installmentDates.length} movimentações mensais (de {installmentDates[0].split('-').reverse().join('/')} até {installmentDates[installmentDates.length - 1].split('-').reverse().join('/')}).
+            Serão lançadas {installmentDates.length} movimentações mensais (de {installmentDates[0].split('-').reverse().join('/')} até {installmentDates[installmentDates.length - 1].split('-').reverse().join('/')}). A primeira parcela é no mês seguinte à data inicial.
           </p>
         )}
         <Input

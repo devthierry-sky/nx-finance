@@ -2,7 +2,8 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { recordAuditEvent } from '../services/auditEventService.js'
-import { listCreditCardInvoices, setCreditCardInvoicePaid } from '../services/creditCardInvoiceService.js'
+import { deleteCreditCardInvoice, listCreditCardInvoicePayments, listCreditCardInvoices, setCreditCardInvoicePaid } from '../services/creditCardInvoiceService.js'
+import { getStoredAttachmentKeys, removeStoredAttachmentFiles } from '../services/transactionAttachmentService.js'
 
 const router = Router()
 const invoicePaymentSchema = z.object({ paid: z.boolean() })
@@ -26,6 +27,19 @@ router.get('/invoices', async (req, res, next) => {
   }
 })
 
+router.get('/invoice-payments', async (req, res, next) => {
+  const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+  const parsed = z.object({ from: monthSchema, to: monthSchema }).safeParse(req.query)
+  if (!parsed.success) return res.status(400).json({ error: 'Informe um intervalo de meses válido.', code: 'INVALID_INVOICE_RANGE' })
+  try {
+    const payments = await listCreditCardInvoicePayments(req.auth, parsed.data)
+    return res.json(payments)
+  } catch (error) {
+    if (error.statusCode) return res.status(error.statusCode).json({ error: error.message, code: error.code })
+    return next(error)
+  }
+})
+
 router.patch('/invoices/:creditCardId/:periodEnd/payment', async (req, res, next) => {
   const parsed = invoicePaymentSchema.safeParse(req.body)
   if (!parsed.success) return res.status(400).json({ error: 'Informe se a fatura está paga.', code: 'INVALID_INVOICE_PAYMENT' })
@@ -40,6 +54,29 @@ router.patch('/invoices/:creditCardId/:periodEnd/payment', async (req, res, next
       periodEnd: req.params.periodEnd
     })
     return res.json(result)
+  } catch (error) {
+    if (error.statusCode) return res.status(error.statusCode).json({ error: error.message, code: error.code })
+    return next(error)
+  }
+})
+
+router.delete('/invoices/:creditCardId/:periodEnd', async (req, res, next) => {
+  try {
+    const periodMonth = req.params.periodEnd.slice(0, 7)
+    const invoice = (await listCreditCardInvoices(req.auth, { from: periodMonth, to: periodMonth }))
+      .find(row => row.creditCardId === req.params.creditCardId && row.periodEnd === req.params.periodEnd)
+    if (!invoice) return res.status(404).json({ error: 'Fatura não encontrada.', code: 'INVOICE_NOT_FOUND' })
+    const attachmentKeys = []
+    for (const transaction of invoice.transactions) {
+      attachmentKeys.push(...await getStoredAttachmentKeys(req.auth.userId, { transactionId: transaction.id }))
+    }
+    const ids = await deleteCreditCardInvoice(req.auth, { creditCardId: req.params.creditCardId, periodEnd: req.params.periodEnd })
+    await removeStoredAttachmentFiles(req.auth.userId, attachmentKeys)
+    for (const transactionId of ids) {
+      await recordAuditEvent(req.auth.userId, 'transaction.deleted', { transactionId })
+    }
+    await recordAuditEvent(req.auth.userId, 'credit_card_invoice.deleted', { creditCardId: req.params.creditCardId, periodEnd: req.params.periodEnd, transactionCount: ids.length })
+    return res.status(200).json({ deleted: ids.length })
   } catch (error) {
     if (error.statusCode) return res.status(error.statusCode).json({ error: error.message, code: error.code })
     return next(error)

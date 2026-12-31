@@ -3,6 +3,7 @@ import { prisma } from '../../lib/prisma.js'
 import { brapiProvider, MarketDataError } from './brapiProvider.js'
 import { benchmarkProvider, BENCHMARKS } from './benchmarkProvider.js'
 import { assertActor, ownerWhere, assertOwnedResource } from '../../lib/scoping.js'
+import { resolveAssetClass } from '../../lib/assetClasses.js'
 
 // brapi's free tier refreshes quotes every 30 minutes. Reuse the shared cache
 // for that interval so page loads and manual refreshes do not duplicate calls.
@@ -39,6 +40,46 @@ export async function getQuote(ticker, { force = false } = {}) {
 
   cacheQuote(key, quote)
   return { ...quote, cached: false }
+}
+
+const BENCHMARK_FRESH_DAYS = 3
+
+// Mantém CDI/IPCA atualizados para a rentabilidade automática da renda fixa.
+// A série é reconstruída desde o primeiro aporte (base única do índice),
+// mas só quando o nível mais recente está defasado.
+async function refreshBenchmarksIfStale() {
+  const latest = await prisma.investmentBenchmarkHistory.findFirst({
+    where: { benchmark: 'cdi' },
+    orderBy: { date: 'desc' },
+    select: { date: true }
+  })
+  const today = new Date()
+  const freshAfter = new Date(today.getTime() - BENCHMARK_FRESH_DAYS * 24 * 60 * 60 * 1000)
+  if (latest && new Date(latest.date) >= freshAfter) return { refreshed: false }
+
+  const earliest = await prisma.investmentTransaction.findFirst({
+    orderBy: { date: 'asc' },
+    select: { date: true }
+  })
+  const start = earliest?.date && new Date(earliest.date) < new Date(today.getTime() - 400 * 24 * 60 * 60 * 1000)
+    ? new Date(earliest.date)
+    : new Date(today.getTime() - 400 * 24 * 60 * 60 * 1000)
+
+  const results = await refreshBenchmarks({
+    benchmarks: ['cdi', 'ipca'],
+    startDate: start.toISOString().slice(0, 10),
+    endDate: today.toISOString().slice(0, 10)
+  })
+  return { refreshed: true, results }
+}
+
+async function refreshBenchmarksBestEffort(hasFixedIncome) {
+  if (!hasFixedIncome) return
+  try {
+    await refreshBenchmarksIfStale()
+  } catch (error) {
+    logger.warn({ err: error }, 'Falha ao atualizar benchmarks (CDI/IPCA)')
+  }
 }
 
 /**
@@ -111,6 +152,12 @@ export async function refreshQuotesForActor(actor, { force = true } = {}) {
       })
     }
   }
+
+  const allInvestments = await prisma.investment.findMany({
+    where: ownerWhere(actor),
+    select: { type: true, fixedIncomeType: true, indexer: true }
+  })
+  await refreshBenchmarksBestEffort(allInvestments.some(item => resolveAssetClass(item) === 'Renda fixa'))
 
   return {
     provider: brapiProvider.name,
@@ -189,6 +236,13 @@ export async function refreshAllQuotesSystem({ force = false } = {}) {
       })
     }
   }
+
+  const hasFixedIncome = investments.some(item => resolveAssetClass(item) === 'Renda fixa') ||
+    await prisma.investment.findFirst({
+      where: { OR: [{ type: 'Renda Fixa' }, { fixedIncomeType: { not: null } }] },
+      select: { id: true }
+    }).then(row => Boolean(row))
+  await refreshBenchmarksBestEffort(hasFixedIncome)
 
   return {
     provider: brapiProvider.name,
@@ -450,13 +504,13 @@ export async function runUserQuoteRefresh(actor, { force = false, source = 'manu
  * Atualiza cotações de TODOS os usuários (job de sistema).
  */
 export function startAutomaticQuoteRefresh({
-  enabled = process.env.MARKET_AUTO_REFRESH_ENABLED === 'true',
+  enabled = process.env.MARKET_AUTO_REFRESH_ENABLED !== 'false',
   intervalMs = Number(process.env.MARKET_REFRESH_INTERVAL_MS) || 60 * 60 * 1000
 } = {}) {
   if (!enabled) {
     return {
       started: false,
-      reason: 'Rotina automática desativada para preservar a cota de mercado.',
+      reason: 'Rotina automática desativada (MARKET_AUTO_REFRESH_ENABLED=false).',
       intervalMs: null
     }
   }

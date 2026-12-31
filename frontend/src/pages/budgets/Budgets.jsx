@@ -5,6 +5,7 @@ import { Wallet } from 'lucide-react'
 import { dataService } from '../../services/dataService'
 import { readPreferences } from '../../services/preferences'
 import { formatCurrency, formatMonthYear } from '../../utils/formatters'
+import { calculateBudgetForecast } from '../../services/budgetForecast'
 import {
   Button,
   Input,
@@ -25,6 +26,9 @@ const EMPTY_DATA = { budgets: [], categories: [], transactions: [] }
 function buildMonthOptions(count = 24) {
   return Array.from({ length: count }, (_, i) => {
     const date = new Date()
+    // Normalize before subtracting months so dates near month-end do not
+    // overflow into the following month and produce duplicate options.
+    date.setDate(1)
     date.setMonth(date.getMonth() - i)
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
   })
@@ -45,6 +49,7 @@ function Budgets({ onNavigate }) {
   const budgets = data?.budgets ?? EMPTY_DATA.budgets
   const categories = data?.categories ?? EMPTY_DATA.categories
   const transactions = data?.transactions ?? EMPTY_DATA.transactions
+  const [currentDay] = useState(() => Math.max(new Date().getUTCDate(), 1))
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingBudget, setEditingBudget] = useState(null)
   const [formData, setFormData] = useState({ categoryId: '', limit: '' })
@@ -255,6 +260,12 @@ function Budgets({ onNavigate }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '20px' }}>
             {budgetProgress.map((budget) => {
               const category = getCategory(budget.categoryId)
+              const forecast = calculateBudgetForecast({
+                monthYear,
+                limit: budget.limit,
+                spent: budget.spent,
+                currentDay
+              })
               return (
                 <Card key={budget.id} className="card-hover budget-card">
                   <div className="card-header budget-card-header">
@@ -274,7 +285,11 @@ function Budgets({ onNavigate }) {
                     <div className="budget-info">
                       <div className="budget-info-block">
                         <p className="budget-info-label">Gasto no mês</p>
-                        <h3 className="budget-info-value expense">{formatCurrency(budget.spent)}</h3>
+                        <h3
+                          className={`budget-info-value${budget.status === 'danger' ? ' is-over-limit' : ''}`}
+                        >
+                          {formatCurrency(budget.spent)}
+                        </h3>
                       </div>
                       <div className="budget-info-divider" aria-hidden="true" />
                       <div className="budget-info-block">
@@ -297,6 +312,12 @@ function Budgets({ onNavigate }) {
                         {budget.percentage >= 100
                           ? `${formatCurrency(budget.spent - budget.limit)} acima do limite`
                           : `${formatCurrency(budget.remaining)} disponíveis`}
+                      </p>
+                      <p className="form-hint" style={{ marginTop: '0.35rem', marginBottom: 0 }}>
+                        Projeção no ritmo atual: <strong>{formatCurrency(forecast.projectedSpent)}</strong>
+                        {forecast.estimatedExhaustDay
+                          ? ` · pode atingir 100% no dia ${forecast.estimatedExhaustDay}`
+                          : ' · dentro do limite previsto'}
                       </p>
                     </div>
                   </CardContent>

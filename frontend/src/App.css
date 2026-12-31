@@ -594,6 +594,14 @@
   gap: var(--space-4);
 }
 
+.transaction-form-modal .modal-content {
+  padding: var(--space-5);
+}
+
+.transaction-form-modal .transaction-form {
+  gap: var(--space-3);
+}
+
 /* ---- Excel export modal ---- */
 .excel-export-description {
   margin: 0;
@@ -2002,6 +2010,7 @@
 }
 
 .budget-detail-stat-value.expense { color: var(--color-danger); }
+.budget-detail-stat-value.is-over-limit { color: var(--color-danger); }
 
 .budget-detail-progress {
   margin-bottom: var(--space-3);
@@ -3747,6 +3756,10 @@
   color: var(--color-danger);
 }
 
+.budget-info-value.is-over-limit {
+  color: var(--color-danger);
+}
+
 .budget-progress-block {
   display: flex;
   flex-direction: column;
@@ -5270,6 +5283,11 @@ html[data-font-size="large"] {
   font-size: var(--text-xs);
 }
 
+#settings-sessions .settings-list-row,
+#settings-security-history .settings-list-row {
+  padding: 8px 0;
+}
+
 @media (max-width: 760px) {
   .settings-page .credit-card-form {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5651,6 +5669,29 @@ html {
   color: var(--color-text-secondary);
   line-height: var(--line-height-normal);
   overflow-wrap: anywhere;
+}
+
+.stat-card-secondary-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 14px;
+}
+
+.stat-card-secondary-metrics > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.stat-card-secondary-metrics > span > span {
+  color: var(--color-text-secondary);
+}
+
+.stat-card-secondary-metrics strong {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-semibold);
 }
 
 .stat-card-action {
@@ -7122,6 +7163,26 @@ button.expense-chart-legend-item:focus-visible {
   margin-top: var(--space-5);
 }
 
+.future-month-content {
+  animation: future-month-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.future-month-content .future-item-row {
+  animation: future-month-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes future-month-enter {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .future-month-content,
+  .future-month-content .future-item-row {
+    animation: none;
+  }
+}
+
 .future-hero-kicker {
   font-size: var(--text-sm);
   font-weight: var(--font-weight-semibold);
@@ -7257,12 +7318,30 @@ button.expense-chart-legend-item:focus-visible {
   min-width: 0;
 }
 
+.future-item-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .future-item-title {
   font-size: var(--text-sm);
   font-weight: var(--font-weight-medium);
   color: var(--color-text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.future-item-purchase-chip {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--color-brand-subtle, rgba(31, 111, 235, .12));
+  color: var(--color-brand-primary);
+  font-size: 11px;
+  font-weight: var(--font-weight-medium);
   white-space: nowrap;
 }
 
@@ -7822,6 +7901,57 @@ button.expense-chart-legend-item:focus-visible {
 .months-grid button:disabled { opacity: .35; cursor: not-allowed; }
 .months-grid button:disabled:hover { background: var(--color-bg-secondary); border-color: var(--color-border-primary); color: var(--color-text-secondary); }
 .invoice-period-field { display: grid; gap: 5px; color: var(--color-text-secondary); font-size: var(--text-sm); }
+/* Faturas: lista redesenhada — ícone do cartão, período mês/mês em destaque,
+   valor grande à direita e chip de vencimento. */
+.invoice-list-head { display: grid; gap: 2px; }
+.invoice-list { display: grid; gap: 10px; }
+.invoice-row { display: flex; align-items: flex-start; gap: 14px; padding: 16px; border: 1px solid var(--color-border-primary); border-left: 3px solid var(--color-brand-primary); border-radius: 14px; background: var(--color-bg-secondary); transition: border-color var(--transition-fast), transform var(--transition-fast); }
+.invoice-row:hover { border-color: var(--color-brand-primary); }
+.invoice-row.is-paid { border-left-color: var(--color-success, #3fb950); }
+.invoice-row.is-closed { border-left-color: var(--color-warning, #d29922); }
+.invoice-row-icon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 12px; color: var(--color-brand-primary); background: var(--color-brand-subtle, rgba(31, 111, 235, .12)); }
+.invoice-row-main { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.invoice-row-period { color: var(--color-text-secondary); font-weight: var(--font-weight-medium); }
+.invoice-row-meta { color: var(--color-text-secondary); }
+.invoice-row-side { display: grid; justify-items: end; gap: 8px; flex: none; }
+.invoice-row-side .credit-card-invoice-total { font-size: 17px; }
+.invoice-due-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--color-brand-subtle, rgba(31, 111, 235, .12)); color: var(--color-brand-primary); font-size: 12px; font-weight: var(--font-weight-medium); }
+.invoice-due-chip.is-overdue { background: rgba(248, 81, 73, .14); color: var(--color-danger, #f85149); }
+.invoice-row details summary { display: inline-flex; align-items: center; gap: 4px; }
+.invoice-card-tile { position: relative; overflow: hidden; padding-top: 20px; }
+.invoice-card-tile::before { content: ""; position: absolute; inset: 0 0 auto; height: 4px; background: linear-gradient(90deg, var(--color-brand-primary), var(--color-nx-accent-cyan, var(--color-brand-primary))); }
+.invoice-card-tile-head strong { font-size: var(--text-md, 15px); }
+.invoice-card-brand-chip { padding: 2px 8px; border-radius: 999px; background: var(--color-bg-tertiary); color: var(--color-text-secondary); font-size: 11px; font-weight: var(--font-weight-medium); text-transform: uppercase; letter-spacing: .04em; }
+.invoice-summary-grid .summary-card { border-top: 3px solid var(--color-brand-primary); }
+.invoice-summary-grid .summary-card:nth-child(2) { border-top-color: var(--color-warning, #d29922); }
+.invoice-summary-grid .summary-card:nth-child(3) { border-top-color: var(--color-success, #3fb950); }
+.invoice-summary-grid .summary-card-value { font-size: 22px; }
+.recurring-card-badge { display: inline-flex; align-items: center; gap: 4px; }
+.recurring-month-separator td { padding: 16px 16px 8px; border-bottom: 0; font-size: 15px; font-weight: var(--font-weight-semibold, 600); letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-secondary); }
+.recurring-month-gap td { height: 16px; padding: 0; border: 0; background: transparent; }
+.recurring-month-count { margin-left: 8px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--color-text-tertiary); }
+/* Limpeza visual: cartões com respiro e lista de faturas simples, sem caixas por linha. */
+.invoice-cards-grid { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.invoice-card-tile { gap: 12px; padding: 20px; align-content: start; }
+.invoice-card-tile-head strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.invoice-card-tile-meta { line-height: 1.6; }
+.invoice-card-tile-open { display: grid; gap: 2px; }
+.invoice-card-tile-open-label { font-size: var(--text-xs); color: var(--color-text-tertiary); text-transform: uppercase; letter-spacing: .05em; }
+.invoice-card-tile-open-value { font-size: 20px; color: var(--color-text-primary); }
+.invoice-card-tile-open-meta { font-size: var(--text-sm); color: var(--color-text-secondary); }
+.invoice-card-tile-empty { font-size: var(--text-sm); }
+.invoice-card-tile-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.invoice-card-tile-actions > :first-child { flex: 1; }
+.invoice-list { gap: 0; }
+.invoice-row { padding: 18px 2px; border: 0; border-bottom: 1px solid var(--color-border-primary); border-radius: 0; background: transparent; }
+.invoice-row:last-child { border-bottom: 0; }
+.invoice-row:hover { border-color: var(--color-border-primary); }
+.invoice-row-status { font-size: 12px; font-weight: var(--font-weight-semibold, 600); }
+.invoice-row-status.is-open { color: var(--color-brand-primary); }
+.invoice-row-status.is-closed { color: var(--color-warning, #d29922); }
+.invoice-row-status.is-paid { color: var(--color-success, #3fb950); }
+.invoice-row-side .credit-card-invoice-total { font-size: 18px; }
+@media (max-width: 600px) { .invoice-row { flex-wrap: wrap; } .invoice-row-side { width: 100%; justify-items: start; } }
 .sidebar-footer > .tooltip-anchor { display: block; }
 .sidebar-tutorial-button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 10px; margin-bottom: 40px; border: 1px solid var(--color-border-primary); border-radius: 10px; background: var(--color-brand-subtle, rgba(31, 111, 235, .12)); color: var(--color-brand-primary); font-size: var(--text-sm); font-weight: var(--font-weight-medium); cursor: pointer; transition: border-color var(--transition-fast); }
 .sidebar-tutorial-button:hover { border-color: var(--color-brand-primary); }

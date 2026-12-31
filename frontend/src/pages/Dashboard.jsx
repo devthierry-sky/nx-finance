@@ -7,11 +7,12 @@ import { useMonth } from '../context/monthState'
 import { useSession } from '../context/sessionState'
 import { useValueVisibility, maskValue } from '../context/valueVisibility'
 import { formatCurrency, getMonthName } from '../utils/formatters'
-import { getBalance, getBudgetProgress, getExpensesByCategory, getGoalProgress } from '../services/calculations'
+import { getBudgetProgress, getExpensesByCategory, getGoalProgress } from '../services/calculations'
 import { buildDashboardInsights } from '../services/dashboardInsights'
 import { getFutureMonthsForecast } from '../services/futureBills'
 import {
   getComparison,
+  getAccumulatedCashBalance,
   getMonthTotals,
   getMonthlyTrend,
   getRecentTransactionsForMonth,
@@ -33,6 +34,8 @@ import MonthlyTrendChart from '../components/dashboard/MonthlyTrendChart'
 import GoalsWidget from '../components/dashboard/GoalsWidget'
 import PortfolioWidget from '../components/dashboard/PortfolioWidget'
 import RecentTransactions from '../components/dashboard/RecentTransactions'
+import DashboardSmartWidgets from '../components/dashboard/DashboardSmartWidgets'
+import TransactionsSmartBar from '../components/transactions/TransactionsSmartBar'
 import RecurringBills from '../components/recurring-bills/RecurringBills'
 import { Button, useFeedback, ErrorState, EyeToggleIcon } from '../components/common'
 import { TransactionFormModal } from '../components/transactions/TransactionFormModal'
@@ -45,7 +48,8 @@ const EMPTY_DATA = {
   bills: [],
   goals: [],
   investmentOverview: {},
-  creditCards: []
+  creditCards: [],
+  invoicePayments: []
 }
 
 function formatChangePercent(changePercent) {
@@ -134,16 +138,17 @@ function Dashboard({ onNavigate }) {
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
     const fromMonth = shiftMonth(mesSelecionado, -12)
     const toMonth = shiftMonth(mesSelecionado, 2)
-    const [transactions, budgets, categories, bills, goals, investmentOverview, creditCards] = await Promise.all([
+    const [transactions, budgets, categories, bills, goals, investmentOverview, creditCards, invoicePayments] = await Promise.all([
       dataService.transactions.getRange(fromMonth, toMonth, { signal }),
       dataService.budgets.getAll({ signal }),
       dataService.categories.getAll({ signal }),
       dataService.recurringBills.getAll({ signal }),
       dataService.goals.getAll({ signal }),
       dataService.investments.getOverview({ signal }),
-      dataService.creditCards.getAll({ signal })
+      dataService.creditCards.getAll({ signal }),
+      dataService.creditCards.getInvoicePayments(fromMonth, toMonth, { signal })
     ])
-    return { transactions, budgets, categories, bills, goals, investmentOverview, creditCards }
+    return { transactions, budgets, categories, bills, goals, investmentOverview, creditCards, invoicePayments }
   }, [mesSelecionado])
 
   const transactions = data?.transactions ?? EMPTY_DATA.transactions
@@ -153,6 +158,7 @@ function Dashboard({ onNavigate }) {
   const goals = data?.goals ?? EMPTY_DATA.goals
   const investmentOverview = data?.investmentOverview ?? EMPTY_DATA.investmentOverview
   const creditCards = data?.creditCards ?? EMPTY_DATA.creditCards
+  const invoicePayments = data?.invoicePayments ?? EMPTY_DATA.invoicePayments
 
   const formatMoney = useCallback(
     (value) => maskValue(formatCurrency(Number(value) || 0), hideValues),
@@ -173,16 +179,19 @@ function Dashboard({ onNavigate }) {
   )
 
   const monthlyTotals = useMemo(
-    () => getMonthTotals(transactions, mesSelecionado),
-    [transactions, mesSelecionado]
+    () => getMonthTotals(transactions, mesSelecionado, invoicePayments),
+    [transactions, mesSelecionado, invoicePayments]
   )
 
   const previousMonthTotals = useMemo(
-    () => getMonthTotals(transactions, previousMonth),
-    [transactions, previousMonth]
+    () => getMonthTotals(transactions, previousMonth, invoicePayments),
+    [transactions, previousMonth, invoicePayments]
   )
 
-  const accumulatedBalance = useMemo(() => getBalance(transactions), [transactions])
+  const accumulatedBalance = useMemo(
+    () => getAccumulatedCashBalance(transactions, invoicePayments),
+    [transactions, invoicePayments]
+  )
 
   const monthlyInvestmentTotal = Number(investmentOverview.summary?.monthlyTotals?.[mesSelecionado]) || 0
   const previousMonthInvestmentTotal = Number(investmentOverview.summary?.monthlyTotals?.[previousMonth]) || 0
@@ -191,7 +200,7 @@ function Dashboard({ onNavigate }) {
     const progress = getGoalProgress(goals)
     const nextGoal = progress
       .filter(goal => !goal.isCompleted)
-      .sort((a, b) => String(a.deadline || '').localeCompare(String(b.deadline || '')))[0]
+      .sort((a, b) => (a.deadline ? 0 : 1) - (b.deadline ? 0 : 1) || String(a.deadline || '').localeCompare(String(b.deadline || '')))[0]
     if (nextGoal) return `${nextGoal.name}: ${nextGoal.percentage}%`
     if (progress.length > 0) return `${progress.length} ${progress.length === 1 ? 'meta concluída' : 'metas concluídas'}`
     return 'Nenhuma meta cadastrada'
@@ -269,9 +278,15 @@ function Dashboard({ onNavigate }) {
     window.dispatchEvent(new CustomEvent('monevo:alerts-updated', { detail: { insights } }))
   }, [insights])
 
+  useEffect(() => {
+    const refreshInvoiceBalances = () => reload()
+    window.addEventListener('nx-finance:invoice-payments-updated', refreshInvoiceBalances)
+    return () => window.removeEventListener('nx-finance:invoice-payments-updated', refreshInvoiceBalances)
+  }, [reload])
+
   const monthlyTrend = useMemo(
-    () => getMonthlyTrend(transactions, mesSelecionado, 12),
-    [transactions, mesSelecionado]
+    () => getMonthlyTrend(transactions, mesSelecionado, 12, invoicePayments),
+    [transactions, mesSelecionado, invoicePayments]
   )
 
   const recentTransactions = useMemo(
@@ -355,6 +370,9 @@ function Dashboard({ onNavigate }) {
   const currentMonthPendingBills = futureForecast[0]?.recurringTotal ?? 0
   const freeBalance = monthlyTotals.balance - currentMonthPendingBills
   const nextMonthForecast = futureForecast[1] ?? { total: 0, items: [] }
+  const invoicePaymentMetric = monthlyTotals.cardPayments > 0
+    ? <span><span>Faturas pagas</span><strong>{formatMoney(monthlyTotals.cardPayments)}</strong></span>
+    : <span><span>Cartão</span><strong>desconta ao pagar</strong></span>
 
   const stats = [
     {
@@ -364,8 +382,17 @@ function Dashboard({ onNavigate }) {
       featured: true,
       value: <AnimatedCurrency value={monthlyTotals.balance} />,
       secondary: currentMonthPendingBills > 0
-        ? `Livre: ${formatMoney(freeBalance)} (${formatMoney(currentMonthPendingBills)} a pagar) · Poupança: ${savingsRate === null ? '—' : `${savingsRate}%`}`
-        : `Taxa de poupança: ${savingsRate === null ? '—' : `${savingsRate}%`} · Acumulado: ${formatMoney(accumulatedBalance)}`,
+        ? <span className="stat-card-secondary-metrics">
+            {invoicePaymentMetric}
+            <span><span>Livre</span><strong>{formatMoney(freeBalance)}</strong></span>
+            <span><span>Contas a pagar</span><strong>{formatMoney(currentMonthPendingBills)}</strong></span>
+            <span><span>Poupança</span><strong>{savingsRate === null ? '—' : `${savingsRate}%`}</strong></span>
+          </span>
+        : <span className="stat-card-secondary-metrics">
+            {invoicePaymentMetric}
+            <span><span>Poupança</span><strong>{savingsRate === null ? '—' : `${savingsRate}%`}</strong></span>
+            <span><span>Acumulado</span><strong>{formatMoney(accumulatedBalance)}</strong></span>
+          </span>,
       hint: comparisonHint(balanceComparison, previousMonthLabel),
       trend: buildCardTrend('balance', balanceComparison),
       actionLabel: 'Ver extrato',
@@ -384,7 +411,7 @@ function Dashboard({ onNavigate }) {
     {
       id: 'expense',
       type: 'expense',
-      title: 'Despesas do mês',
+      title: 'Despesas lançadas',
       value: <AnimatedCurrency value={monthlyTotals.expense} />,
       hint: comparisonHint(expenseComparison, previousMonthLabel),
       trend: buildCardTrend('expense', expenseComparison),
@@ -447,6 +474,18 @@ function Dashboard({ onNavigate }) {
       <DashboardPeriodToolbar
         month={mesSelecionado}
         onChange={setMesSelecionado}
+      />
+
+      <TransactionsSmartBar
+        categories={categories}
+        creditCards={data?.creditCards || []}
+        showSavedViews={false}
+        onQuickCreate={async (payload) => {
+          if (payload.installments) await dataService.transactions.createInstallments(payload.installments)
+          else await dataService.transactions.create(payload)
+          await reload()
+        }}
+        onNotify={notify}
       />
 
       {error && <ErrorState message={error.message} onRetry={reload} />}
@@ -598,6 +637,17 @@ function Dashboard({ onNavigate }) {
               </div>
             )}
           </section>
+
+          <DashboardSmartWidgets
+            transactions={transactions}
+            categories={categories}
+            budgets={budgets}
+            goals={goals}
+            upcomingBills={upcomingBills}
+            selectedMonth={mesSelecionado}
+            formatMoney={formatMoney}
+            onNavigate={onNavigate}
+          />
         </>
       )}
 

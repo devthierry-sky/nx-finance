@@ -36,8 +36,45 @@ const transactionSchema = z.object({
   recurringBillId: z.string().uuid().nullable().optional(),
   recurringOccurrenceDate: dateSchema.nullable().optional(),
   investmentId: z.string().uuid().nullable().optional(),
-  creditCardId: z.string().uuid().nullable().optional()
+  creditCardId: z.string().uuid().nullable().optional(),
+  endDate: dateSchema.nullable().optional()
 })
+const installmentBatchSchema = z.object({
+  transactions: z.array(transactionSchema).min(2).max(120)
+})
+
+export function isValidInstallmentBatch(transactions) {
+  if (!Array.isArray(transactions) || transactions.length < 2 || transactions.length > 120) return false
+  const total = transactions.length
+  const firstMatch = /^(.*) \((\d+)\/(\d+)\)$/.exec(transactions[0].description)
+  const batchBase = firstMatch?.[1]
+  const hasValidNumbering = Boolean(
+    firstMatch &&
+    firstMatch[2] === '1' &&
+    firstMatch[3] === String(total) &&
+    batchBase &&
+    !/\s\(\d+\/\d+\)$/.test(batchBase) &&
+    transactions.every((item, index) => item.description === `${batchBase} (${index + 1}/${total})`)
+  )
+  const first = transactions[0]
+  const commonFields = ['type', 'categoryId', 'notes', 'recurringBillId', 'recurringOccurrenceDate', 'investmentId', 'creditCardId', 'endDate']
+  const hasMatchingFields = transactions.every(item =>
+    commonFields.every(field => (item[field] ?? null) === (first[field] ?? null))
+  )
+  const amountCents = transactions.map(item => Math.round(Number(item.amount) * 100))
+  const hasValidAmounts = amountCents.every(amount => amount > 0) &&
+    Math.max(...amountCents) - Math.min(...amountCents) <= 1
+  const hasValidDates = Boolean(
+    first.endDate &&
+    transactions.every((item, index) =>
+      item.endDate === first.endDate &&
+      item.date <= first.endDate &&
+      (index === 0 || item.date > transactions[index - 1].date)
+    )
+  )
+
+  return hasValidNumbering && hasMatchingFields && hasValidAmounts && hasValidDates
+}
 
 export function handleError(error, res, action) {
   if (error instanceof ScopingError) {
@@ -159,11 +196,40 @@ export async function create(req, res) {
   }
 
   try {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+    if (validation.data.date > today && (!validation.data.endDate || validation.data.endDate < validation.data.date)) {
+      return res.status(400).json({ error: 'Para lançar uma data futura, informe também a data final.' })
+    }
     const transaction = await transactionService.createTransaction(validation.data, req.auth)
     await recordAuditEvent(req.auth.userId, 'transaction.created', { transactionId: transaction.id })
     return res.status(201).json(transaction)
   } catch (error) {
     return handleError(error, res, 'Erro ao criar movimentação.')
+  }
+}
+
+export async function createInstallments(req, res) {
+  const validation = installmentBatchSchema.safeParse(req.body)
+  if (!validation.success) {
+    return res.status(400).json({ error: 'Parcelamento inválido.' })
+  }
+
+  const transactions = validation.data.transactions
+  if (!isValidInstallmentBatch(transactions)) {
+    return res.status(400).json({ error: 'Parcelamento inválido. Confira numeração, valores e datas.' })
+  }
+
+  try {
+    const created = await transactionService.createTransactionBatch(transactions, req.auth)
+    await Promise.all(created.map(transaction =>
+      recordAuditEvent(req.auth.userId, 'transaction.created', { transactionId: transaction.id })
+    ))
+    return res.status(201).json(created)
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message, code: error.code })
+    }
+    return handleError(error, res, 'Erro ao criar o parcelamento.')
   }
 }
 

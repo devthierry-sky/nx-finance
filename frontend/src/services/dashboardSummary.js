@@ -14,7 +14,26 @@ export function shiftMonth(monthYear, delta) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
 }
 
-export function getMonthTotals(transactions, monthYear) {
+function cardInvoicePaymentsInMonth(invoicePayments, monthYear) {
+  const cents = (invoicePayments || [])
+    .filter(payment => payment?.paidMonth === monthYear)
+    .reduce((sum, payment) => sum + Math.round((Number(payment.amount) || 0) * 100), 0)
+  return roundMoney(cents / 100)
+}
+
+function balanceAfterCardPayments(transactions, invoicePayments) {
+  const txList = Array.isArray(transactions) ? transactions : []
+  const income = getTotalByType(txList, 'income')
+  const nonCardExpenses = txList
+    .filter(transaction => transaction.type === 'expense' && !transaction.creditCardId)
+    .reduce((sum, transaction) => sum + Math.round((Number(transaction.amount) || 0) * 100), 0)
+  const paidInvoices = (invoicePayments || [])
+    .reduce((sum, payment) => sum + Math.round((Number(payment.amount) || 0) * 100), 0)
+
+  return roundMoney(income - (nonCardExpenses + paidInvoices) / 100)
+}
+
+export function getMonthTotals(transactions, monthYear, invoicePayments = []) {
   if (!monthYear) return { income: 0, expense: 0, balance: 0 }
 
   const monthTransactions = (transactions || []).filter(transaction =>
@@ -22,8 +41,21 @@ export function getMonthTotals(transactions, monthYear) {
   )
   const income = getTotalByType(monthTransactions, 'income')
   const expense = getTotalByType(monthTransactions, 'expense')
+  const cardPayments = cardInvoicePaymentsInMonth(invoicePayments, monthYear)
+  const nonCardExpensesCents = monthTransactions
+    .filter(transaction => transaction.type === 'expense' && !transaction.creditCardId)
+    .reduce((sum, transaction) => sum + Math.round((Number(transaction.amount) || 0) * 100), 0)
 
-  return { income, expense, balance: roundMoney(income - expense) }
+  return {
+    income,
+    expense,
+    cardPayments,
+    balance: roundMoney(income - nonCardExpensesCents / 100 - cardPayments)
+  }
+}
+
+export function getAccumulatedCashBalance(transactions, invoicePayments = []) {
+  return balanceAfterCardPayments(transactions, invoicePayments)
 }
 
 export function getComparison(current, previous, previousMonthLabel = 'mês anterior') {
@@ -72,11 +104,11 @@ export function getSavingsRate(income, balance) {
   return Math.round(((Number(balance) || 0) / incomeValue) * 100)
 }
 
-export function getMonthlyTrend(transactions, endMonth, months = 6) {
+export function getMonthlyTrend(transactions, endMonth, months = 6, invoicePayments = []) {
   const count = Math.max(1, Math.trunc(Number(months) || 6))
   return Array.from({ length: count }, (_, index) => {
     const month = shiftMonth(endMonth, index - (count - 1))
-    return { month, ...getMonthTotals(transactions, month) }
+    return { month, ...getMonthTotals(transactions, month, invoicePayments) }
   })
 }
 

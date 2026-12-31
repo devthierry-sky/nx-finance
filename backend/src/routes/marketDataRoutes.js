@@ -14,7 +14,7 @@ export const benchmarksRefreshLimiter = costlyRefreshLimiter()
 router.post('/quotes/refresh', quoteRefreshLimiter, requireAuth, marketDataController.refreshQuotesHandler)
 router.get('/status', marketDataController.statusHandler)
 router.get('/quotes/:ticker', marketDataController.quoteHandler)
-router.get('/investments/:id/price-history', marketDataController.priceHistoryHandler)
+router.get('/investments/:id/price-history', requireAuth, marketDataController.priceHistoryHandler)
 router.post('/investments/:id/price-history/refresh', priceHistoryRefreshLimiter, requireAuth, marketDataController.syncPriceHistoryHandler)
 router.get('/benchmarks', marketDataController.benchmarksHandler)
 // Refresh de benchmarks escreve em série global compartilhada: bloqueado para usuário comum

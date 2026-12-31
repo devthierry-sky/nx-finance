@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   getInvoicePeriodFor,
+  getInvoicePeriodLabel,
+  getInvoicePeriodShortLabel,
   getCardOptionLabel,
   getInvoiceDueHint,
   summarizeInvoices
@@ -62,6 +64,23 @@ test('summarizeInvoices soma por estado e aponta a próxima fatura a vencer', ()
   )
   assert.equal(summary.nextDueInvoice, invoices[1])
   assert.equal(summarizeInvoices([]).nextDueInvoice, null)
+})
+
+test('getInvoicePeriodLabel mostra mês/mês quando o ciclo cruza meses', () => {
+  assert.equal(
+    getInvoicePeriodLabel({ periodStart: '2026-11-02', periodEnd: '2026-12-01' }),
+    'novembro/dezembro de 2026'
+  )
+  assert.equal(
+    getInvoicePeriodLabel({ periodStart: '2026-12-02', periodEnd: '2027-01-01' }),
+    'dezembro de 2026/janeiro de 2027'
+  )
+  assert.equal(
+    getInvoicePeriodLabel({ periodStart: '2026-12-01', periodEnd: '2026-12-31' }),
+    'dezembro de 2026'
+  )
+  assert.equal(getInvoicePeriodShortLabel({ periodStart: '2026-11-02', periodEnd: '2026-12-01' }), 'nov/dez')
+  assert.equal(getInvoicePeriodShortLabel({ periodStart: '2026-12-01', periodEnd: '2026-12-31' }), 'dez')
 })
 
 test('getInvoiceDueHint descreve fechamento e vencimento em relação a hoje', () => {

@@ -4,7 +4,7 @@ import { getCardShortLabel } from '../services/creditCardInvoices'
 import MonthSelector from '../components/dashboard/MonthSelector'
 import { dataService } from '../services/dataService'
 import { applyTransactionFilters, createDefaultFilters, getAvailableCategories, calculateTransactionSummary, hasActiveFilters, resetFilters, TRANSACTION_TYPES, SORT_OPTIONS } from '../services/transactionFilters'
-import { formatCurrency, formatDate } from '../utils/formatters'
+import { formatCurrency, formatDate, formatMonthYear, getCurrentMonthYear } from '../utils/formatters'
 import {
   Button,
   Card,
@@ -20,6 +20,7 @@ import { ExcelExportModal } from '../components/transactions/ExcelExportModal'
 import { useValueVisibility, maskValue } from '../context/valueVisibility'
 import { downloadPdfReport } from '../services/pdfExport'
 import TransactionAttachmentsModal from '../components/transactions/TransactionAttachmentsModal'
+import TransactionsSmartBar from '../components/transactions/TransactionsSmartBar'
 import { useAsyncData } from '../hooks/useAsyncData'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { useMonth } from '../context/monthState'
@@ -34,6 +35,7 @@ function Transactions({ onNavigate }) {
   const { hideValues } = useValueVisibility()
   const [filters, setFilters] = usePersistentState('transactions:filters', createDefaultFilters)
   const { month, setMonth } = useMonth()
+  useEffect(() => { setMonth(getCurrentMonthYear()) }, [setMonth])
   const [page, setPage] = useState(1)
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
     const [result, categories, creditCards] = await Promise.all([
@@ -122,20 +124,40 @@ function Transactions({ onNavigate }) {
       }
       const reportTransactions = applyTransactionFilters(allTransactions, effectiveFilters, categories)
       const totals = calculateTransactionSummary(reportTransactions)
-      const lines = [
-        `Movimentações: ${reportTransactions.length}`,
-        `Receitas: ${formatCurrency(totals.income)}`,
-        `Despesas: ${formatCurrency(totals.expense)}`,
-        `Investimentos: ${formatCurrency(totals.investment)}`,
-        `Saldo: ${formatCurrency(totals.income - totals.expense - totals.investment)}`,
-        '',
-        ...reportTransactions.map(transaction => `${formatDate(transaction.date)} | ${transaction.type} | ${transaction.description} | ${formatCurrency(Number(transaction.amount))}`)
-      ]
+      const balance = totals.income - totals.expense - totals.investment
+      const typeLabel = { income: 'Receita', expense: 'Despesa', investment: 'Investimento' }
+      const categoryNameOf = transaction =>
+        transaction.category?.name || categories.find(c => c.id === transaction.categoryId)?.name || 'Sem categoria'
       downloadPdfReport({
         title: 'Relatório de movimentações',
-        subtitle: `Monevo · ${month} · gerado em ${new Date().toLocaleString('pt-BR')}`,
-        lines,
-        filename: `monevo-movimentacoes-${month}.pdf`
+        subtitle: `NX Finance · ${formatMonthYear(month)} · gerado em ${new Date().toLocaleString('pt-BR')}`,
+        summary: [
+          { label: 'Lançamentos', value: String(reportTransactions.length) },
+          { label: 'Receitas', value: formatCurrency(totals.income), tone: 'positive' },
+          { label: 'Despesas', value: formatCurrency(totals.expense), tone: 'negative' },
+          { label: 'Saldo', value: formatCurrency(balance), tone: balance < 0 ? 'negative' : 'positive' }
+        ],
+        table: {
+          headers: [
+            { label: 'Data', width: 66 },
+            { label: 'Descrição', width: 176 },
+            { label: 'Tipo', width: 92, align: 'center' },
+            { label: 'Categoria', width: 92 },
+            { label: 'Valor', width: 85, align: 'right' }
+          ],
+          rows: reportTransactions.map(transaction => {
+            const tone = transaction.type === 'income' ? 'positive' : transaction.type === 'expense' ? 'negative' : 'investment'
+            const sign = transaction.type === 'income' ? '+ ' : transaction.type === 'expense' ? '- ' : ''
+            return [
+              formatDate(transaction.date),
+              transaction.description,
+              { text: typeLabel[transaction.type] || transaction.type, align: 'center', tone },
+              categoryNameOf(transaction),
+              { text: `${sign}${formatCurrency(Number(transaction.amount))}`, align: 'right', tone, bold: true }
+            ]
+          })
+        },
+        filename: `nx-finance-movimentacoes-${month}.pdf`
       })
     } catch (exportError) {
       notify(exportError?.message || 'Não foi possível gerar o PDF.', { tone: 'error' })
@@ -195,6 +217,9 @@ function Transactions({ onNavigate }) {
         date: transaction.date,
         categoryId: newCategoryId || null,
         creditCardId: transaction.creditCardId || null,
+        recurringBillId: transaction.recurringBillId || null,
+        recurringOccurrenceDate: transaction.recurringOccurrenceDate || null,
+        investmentId: transaction.investmentId || null,
         notes: transaction.notes || ''
       })
       notify('Categoria atualizada.', { tone: 'success' })
@@ -213,6 +238,9 @@ function Transactions({ onNavigate }) {
         date: transaction.date,
         categoryId: transaction.categoryId || null,
         creditCardId: newCreditCardId || null,
+        recurringBillId: transaction.recurringBillId || null,
+        recurringOccurrenceDate: transaction.recurringOccurrenceDate || null,
+        investmentId: transaction.investmentId || null,
         notes: transaction.notes || ''
       })
       const card = newCreditCardId ? cardById.get(newCreditCardId) : null
@@ -367,6 +395,7 @@ function Transactions({ onNavigate }) {
             <MonthSelector
               month={month}
               onChange={value => updateFilter('monthYear', value)}
+              max={getCurrentMonthYear()}
               ariaLabel="Selecionar mês das movimentações"
               className="month-selector-popover-left"
             />
@@ -449,6 +478,22 @@ function Transactions({ onNavigate }) {
           </Card>
         </div>
       )}
+
+      <TransactionsSmartBar
+        categories={categories}
+        creditCards={creditCards}
+        filters={filters}
+        onApplyFilters={(nextFilters) => {
+          setFilters((prev) => ({ ...prev, ...nextFilters }))
+          setPage(1)
+        }}
+        onQuickCreate={async (payload) => {
+          if (payload.installments) await dataService.transactions.createInstallments(payload.installments)
+          else await dataService.transactions.create(payload)
+          await reload()
+        }}
+        onNotify={notify}
+      />
 
       <Card className="filters-bar">
         <div className="filters-row">

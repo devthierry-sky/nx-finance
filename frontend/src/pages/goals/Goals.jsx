@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import { Target } from 'lucide-react'
 import { dataService } from '../../services/dataService'
 import { formatCurrency, formatDate } from '../../utils/formatters'
+import GoalSimulatorsPanel from '../../components/goals/GoalSimulatorsPanel'
 import {
   Button,
   Input,
@@ -69,7 +70,7 @@ function Goals() {
         name: goal.name,
         targetAmount: String(goal.targetAmount),
         currentAmount: String(goal.currentAmount),
-        deadline: goal.deadline,
+        deadline: goal.deadline || '',
         categoryId: goal.categoryId || ''
       })
     } else {
@@ -104,7 +105,6 @@ function Goals() {
     if (!formData.name.trim()) newErrors.name = 'Informe o nome da meta'
     if (!formData.targetAmount || Number(formData.targetAmount) <= 0) newErrors.targetAmount = 'Informe um valor alvo válido'
     if (formData.currentAmount && Number(formData.currentAmount) < 0) newErrors.currentAmount = 'Valor atual não pode ser negativo'
-    if (!formData.deadline) newErrors.deadline = 'Informe a data limite'
     setErrors(newErrors)
     return Object.keys(newErrors).length === 0
   }
@@ -117,16 +117,32 @@ function Goals() {
       name: formData.name.trim(),
       targetAmount: Number(formData.targetAmount),
       currentAmount: Number(formData.currentAmount) || 0,
-      deadline: formData.deadline,
+      deadline: formData.deadline || null,
       categoryId: formData.categoryId || null
     }
 
     setIsSaving(true)
     try {
+      const previousAmount = editingGoal ? (Number(editingGoal.currentAmount) || 0) : 0
+      const delta = Math.round((goalData.currentAmount - previousAmount) * 100) / 100
+
       if (editingGoal) {
         await dataService.goals.update(editingGoal.id, goalData)
       } else {
         await dataService.goals.create(goalData)
+      }
+
+      if (formData.syncTransaction && delta > 0) {
+        const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+        await dataService.transactions.create({
+          description: `Aporte na meta: ${goalData.name}`,
+          amount: delta,
+          type: 'investment',
+          date: today,
+          categoryId: goalData.categoryId || null,
+          creditCardId: null,
+          notes: 'Vinculado automaticamente à meta'
+        })
       }
 
       loadData()
@@ -224,8 +240,8 @@ function Goals() {
           <div className="goal-grid">
             {goalsWithProgress.map((goal) => {
               const category = goal.categoryId ? getCategory(goal.categoryId) : null
-              const daysRemaining = getDaysRemaining(goal.deadline)
-              const isOverdue = daysRemaining < 0 && !goal.isCompleted
+              const daysRemaining = goal.deadline ? getDaysRemaining(goal.deadline) : null
+              const isOverdue = daysRemaining !== null && daysRemaining < 0 && !goal.isCompleted
 
               return (
                 <Card key={goal.id} className="card-hover goal-card">
@@ -257,13 +273,15 @@ function Goals() {
                     </div>
 
                     <div className="goal-card-meta">
-                      <span>Prazo: {formatDate(goal.deadline)}</span>
+                      <span>Prazo: {goal.deadline ? formatDate(goal.deadline) : 'Sem prazo'}</span>
                       <span style={{ color: goal.isCompleted ? 'var(--color-success)' : isOverdue ? 'var(--color-danger)' : 'var(--color-warning)' }}>
                         {goal.isCompleted
                           ? 'Concluída'
-                          : isOverdue
-                          ? `${Math.abs(daysRemaining)} dias atrasado`
-                          : `${daysRemaining} dias restantes`}
+                          : !goal.deadline
+                            ? 'Sem prazo definido'
+                            : isOverdue
+                              ? `${Math.abs(daysRemaining)} dias atrasado`
+                              : `${daysRemaining} dias restantes`}
                       </span>
                     </div>
 
@@ -279,6 +297,8 @@ function Goals() {
           </div>
         )}
       </section>
+
+      <GoalSimulatorsPanel goals={goalsWithProgress} />
 
       <Modal
         isOpen={isModalOpen}
@@ -319,12 +339,11 @@ function Goals() {
             />
           </div>
           <Input
-            label="Data limite"
+            label="Data limite (opcional)"
             type="date"
             value={formData.deadline}
             onChange={(e) => setFormData({ ...formData, deadline: e.target.value })}
             error={errors.deadline}
-            required
           />
           <Select
             label="Categoria (opcional)"
@@ -333,6 +352,14 @@ function Goals() {
             options={categories.map(c => ({ value: c.id, label: c.name }))}
             placeholder="Selecione uma categoria"
           />
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px', fontSize: '0.875rem', color: 'var(--color-text-secondary)', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={Boolean(formData.syncTransaction)}
+              onChange={(e) => setFormData({ ...formData, syncTransaction: e.target.checked })}
+            />
+            Lançar diferença nas movimentações do mês (como investimento)
+          </label>
           <div className="card-footer">
             <Button variant="secondary" type="button" onClick={handleCloseModal}>
               Cancelar

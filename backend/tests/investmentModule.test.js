@@ -613,7 +613,7 @@ test('visão simplificada: líquido investido, patrimônio, resultado nominal e 
   }
 })
 
-test('atualização automática: fica desligada por padrão e só inicia com opt-in', () => {
+test('atualização automática: ligada por padrão com token; MARKET_AUTO_REFRESH_ENABLED=false desliga', () => {
   const token = process.env.BRAPI_TOKEN
   const autoRefresh = process.env.MARKET_AUTO_REFRESH_ENABLED
   stopAutomaticQuoteRefresh()
@@ -621,14 +621,16 @@ test('atualização automática: fica desligada por padrão e só inicia com opt
   try {
     process.env.BRAPI_TOKEN = 'test-token'
     delete process.env.MARKET_AUTO_REFRESH_ENABLED
+    const started = startAutomaticQuoteRefresh({ intervalMs: 60000 })
+    assert.equal(started.started, true)
+    assert.equal(getQuoteRefreshStatus().automaticIntervalMs, 60000)
+    assert.equal(startAutomaticQuoteRefresh({ intervalMs: 60000 }).started, false)
+    stopAutomaticQuoteRefresh()
+
+    process.env.MARKET_AUTO_REFRESH_ENABLED = 'false'
     const disabled = startAutomaticQuoteRefresh({ intervalMs: 60000 })
     assert.equal(disabled.started, false)
     assert.match(disabled.reason, /desativada/)
-
-    const started = startAutomaticQuoteRefresh({ enabled: true, intervalMs: 60000 })
-    assert.equal(started.started, true)
-    assert.equal(getQuoteRefreshStatus().automaticIntervalMs, 60000)
-    assert.equal(startAutomaticQuoteRefresh({ enabled: true, intervalMs: 60000 }).started, false)
   } finally {
     stopAutomaticQuoteRefresh()
     if (token === undefined) delete process.env.BRAPI_TOKEN

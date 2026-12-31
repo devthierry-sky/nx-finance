@@ -58,7 +58,9 @@ function BudgetProgress({ budgets, totalLimit, totalSpent, currencyFormatter, on
             </div>
             <div className="budget-info-item">
               <span className="budget-info-label">Total gasto</span>
-              <span className="budget-info-value expense">{currencyFormatter(totalSpent)}</span>
+              <span className={`budget-info-value${overallStatus === 'danger' ? ' is-over-limit' : ''}`}>
+                {currencyFormatter(totalSpent)}
+              </span>
             </div>
             <div className="budget-info-item">
               <span className="budget-info-label">Disponível</span>
@@ -106,7 +108,9 @@ function BudgetProgress({ budgets, totalLimit, totalSpent, currencyFormatter, on
             <div className="budget-detail-stats">
               <div className="budget-detail-stat">
                 <span className="budget-detail-stat-label">Gasto</span>
-                <span className="budget-detail-stat-value expense">{currencyFormatter(budget.spent)}</span>
+                <span className={`budget-detail-stat-value${budget.status === 'danger' ? ' is-over-limit' : ''}`}>
+                  {currencyFormatter(budget.spent)}
+                </span>
               </div>
               <div className="budget-detail-stat">
                 <span className="budget-detail-stat-label">Limite</span>

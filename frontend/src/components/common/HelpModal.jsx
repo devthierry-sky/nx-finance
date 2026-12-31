@@ -48,7 +48,7 @@ export function HelpModal({ isOpen, onClose }) {
           <h3 className="help-modal-title">Atalhos de Teclado</h3>
         </div>
         <p className="help-modal-description">
-          Use estes atalhos para navegar rapidamente pelo Monevo.
+          Use estes atalhos para navegar rapidamente pelo NX Finance.
         </p>
         <ul className="help-shortcuts-list" role="list">
           {SHORTCUTS.map(({ keys, description }) => (

@@ -230,6 +230,91 @@ function buildCdiLevels(history) {
     .sort((a, b) => a.date.localeCompare(b.date))
 }
 
+const CDI_LINKED_FIXED_TYPES = new Set(['CDB', 'LCI', 'LCA'])
+
+// Rentabilidade automática da renda fixa: CDI (com o percentual contratado)
+// ou taxa prefixada (% a.a.), aplicada sobre cada parcela desde o aporte.
+// Só entra quando o ativo tem remuneração definida (CDI explícito ou título
+// tipicamente pós-fixado em CDI); nos demais casos vale preço/custo.
+function fixedIncomeEstimate(investment, operations, cost, cdiLevels, today) {
+  if (!(cost > 0)) return null
+
+  const parcels = operations
+    .filter(operation => ['buy', 'contribution', 'initial_position'].includes(operation.type))
+    .map(operation => ({
+      date: formatDateOnly(operation.date),
+      amount: Number(operation.netAmount)
+    }))
+    .filter(parcel => parcel.amount > 0 && parcel.date <= today)
+  if (parcels.length === 0) return null
+
+  const cdiPercent = toNumber(investment.cdiPercent)
+  const indexer = investment.indexer
+  const cdiLinked = cdiPercent !== null || indexer === 'CDI' || indexer === 'Híbrido' ||
+    CDI_LINKED_FIXED_TYPES.has(investment.fixedIncomeType)
+
+  if (cdiLinked && cdiLevels.length > 0) {
+    const estimate = estimateFixedIncomeValue(parcels, cost, cdiLevels, cdiPercent ?? 1, today)
+    if (estimate.source === 'cdi_estimate') return estimate
+  }
+
+  const rate = toNumber(investment.rate)
+  if (rate !== null && rate > 0 && indexer === 'Prefixado') {
+    const totalParcels = parcels.reduce((sum, parcel) => sum + parcel.amount, 0)
+    if (totalParcels <= 0) return null
+    const scale = cost / totalParcels
+    let value = 0
+    for (const parcel of parcels) {
+      const days = Math.max(0, (new Date(`${today}T00:00:00Z`) - new Date(`${parcel.date}T00:00:00Z`)) / dayMs)
+      value += parcel.amount * scale * Math.pow(1 + rate / 100, days / 365)
+    }
+    return { value: round(value), source: 'rate_estimate' }
+  }
+
+  return null
+}
+
+// Valor manual corrigido pelo usuário (ex.: saldo real no Inter) é âncora:
+// vale exatamente na data em que foi salvo e rende automaticamente daí em
+// diante (CDI ou taxa prefixada), sem ser sobrescrito pela estimativa.
+function manualAnchorEstimate(investment, quantity, cdiLevels, today) {
+  const manual = toNumber(investment.currentPrice)
+  const anchor = formatDateOnly(investment.currentPriceAt)
+  if (manual === null || !anchor) return null
+
+  let factor = 1
+  const cdiPercent = toNumber(investment.cdiPercent)
+  const indexer = investment.indexer
+  const cdiLinked = cdiPercent !== null || indexer === 'CDI' || indexer === 'Híbrido' ||
+    CDI_LINKED_FIXED_TYPES.has(investment.fixedIncomeType)
+
+  if (cdiLinked && cdiLevels.length > 0 && anchor < today) {
+    const startLevel = levelAt(cdiLevels, anchor)
+    const endLevel = levelAt(cdiLevels, today)
+    if (startLevel && endLevel && startLevel.value > 0) {
+      factor = Math.pow(endLevel.value / startLevel.value, cdiPercent ?? 1)
+    }
+  } else if (anchor < today) {
+    const rate = toNumber(investment.rate)
+    if (rate !== null && rate > 0 && indexer === 'Prefixado') {
+      const days = Math.max(0, (new Date(`${today}T00:00:00Z`) - new Date(`${anchor}T00:00:00Z`)) / dayMs)
+      factor = Math.pow(1 + rate / 100, days / 365)
+    }
+  }
+
+  const unitValue = manual * factor
+  return {
+    value: round(quantity > 0 ? quantity * unitValue : unitValue),
+    source: 'manual'
+  }
+}
+
+function automaticFixedIncomeValue(investment, operations, replay, cdiLevels, today) {
+  if (resolveAssetClass(investment) !== 'Renda fixa') return null
+  return manualAnchorEstimate(investment, replay.quantity ?? 0, cdiLevels, today) ??
+    fixedIncomeEstimate(investment, operations, replay.cost ?? 0, cdiLevels, today)
+}
+
 function positionValue({ investment, replay, cdiLevels, today }) {
   const quantity = replay.quantity ?? 0
   const cost = replay.cost ?? 0
@@ -237,6 +322,11 @@ function positionValue({ investment, replay, cdiLevels, today }) {
   const manualPrice = toNumber(investment.currentPrice)
   const price = marketPrice ?? manualPrice
   const isFixedIncome = resolveAssetClass(investment) === 'Renda fixa'
+
+  if (isFixedIncome) {
+    const estimate = automaticFixedIncomeValue(investment, investment.investmentTransactions, replay, cdiLevels, today)
+    if (estimate) return estimate
+  }
 
   if (quantity > 0 && price !== null) {
     return {
@@ -366,6 +456,8 @@ export async function getPortfolio(actor, { client = prisma, now = new Date() } 
       quantity: replay.quantity,
       averagePrice: replay.quantity > 0 ? round(replay.cost / replay.quantity, 8) : null,
       currentPrice: toNumber(investment.marketPrice) ?? toNumber(investment.currentPrice),
+      manualPrice: toNumber(investment.currentPrice),
+      currentPriceAt: investment.currentPriceAt ? formatDateOnly(investment.currentPriceAt) : null,
       marketPriceAt: investment.marketPriceAt,
       currentValue: value,
       valueSource: source,
@@ -671,6 +763,8 @@ export async function getInvestmentOverview(actor, options = {}) {
       quantity: position.quantity,
       averagePrice: position.averagePrice,
       currentPrice: position.currentPrice,
+      manualPrice: position.manualPrice,
+      currentPriceAt: position.currentPriceAt,
       marketPrice: position.marketPrice,
       lastQuoteAt: position.marketPriceAt
         ? formatDateOnly(position.marketPriceAt)
@@ -746,7 +840,13 @@ function buildEvolution({ investments, operationsByInvestment, priceLookup, cdiL
           ? toNumber(investment.marketPrice) ?? toNumber(investment.currentPrice)
           : null)
 
-      if (replay.quantity > 0 && price !== null) {
+      const automaticEstimate = month === currentMonth
+        ? automaticFixedIncomeValue(investment, operations, replay, cdiLevels, end)
+        : null
+
+      if (automaticEstimate) {
+        value += automaticEstimate.value ?? 0
+      } else if (replay.quantity > 0 && price !== null) {
         value += replay.quantity * price
       } else if (resolveAssetClass(investment) === 'Renda fixa' && cdiLevels.length > 0) {
         const parcels = operations

@@ -24,6 +24,7 @@ const recurringBillSchema = z.object({
   amount: amountSchema,
   amountMode: z.enum(['fixed', 'variable']).default('fixed'),
   categoryId: z.string().uuid().nullable().optional(),
+  creditCardId: z.string().uuid().nullable().optional(),
   dueDay: z.number().int().min(1).max(31),
   frequency: z.enum([
     'weekly',
@@ -48,6 +49,12 @@ function handleError(error, res, action) {
   if (error.message === 'INVALID_CATEGORY') {
     return res.status(400).json({
       error: 'Categoria inexistente ou incompatível. Contas recorrentes precisam de uma categoria de despesa.'
+    })
+  }
+
+  if (error.message === 'INVALID_CREDIT_CARD') {
+    return res.status(400).json({
+      error: 'Cartão inexistente ou de outra conta.'
     })
   }
 

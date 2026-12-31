@@ -40,18 +40,11 @@ export class ErrorBoundary extends Component {
           </span>
           <h2 className="error-boundary-title">Algo deu errado</h2>
           <p className="error-boundary-description">
-            Não foi possível exibir esta parte do Monevo. Seus dados continuam
-            salvos no servidor.
+            Não foi possível exibir esta página. Tente novamente.
           </p>
-          {this.state.error?.message && (
-            <code className="error-boundary-details">{this.state.error.message}</code>
-          )}
           <div className="error-boundary-actions">
-            <Button variant="secondary" onClick={this.handleReset}>
+            <Button variant="primary" onClick={this.handleReset}>
               Tentar novamente
-            </Button>
-            <Button variant="primary" onClick={() => window.location.reload()}>
-              Recarregar página
             </Button>
           </div>
         </div>

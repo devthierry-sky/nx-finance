@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma.js'
 import { assertActor } from '../lib/scoping.js'
+import { deleteTransaction } from './transactionService.js'
 
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -55,6 +56,18 @@ function invoicePeriodFor(purchaseDate, card) {
 
 function saoPauloToday(now) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(now)
+}
+
+function saoPauloMonth(date) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit'
+  }).format(date)
+}
+
+function saoPauloMonthStartUtc(index) {
+  return new Date(`${dateAtMonthDay(index, 1)}T03:00:00.000Z`)
 }
 
 export async function listCreditCardInvoices(actor, { from, to, now = new Date(), db = prisma } = {}) {
@@ -121,20 +134,51 @@ export async function listCreditCardInvoices(actor, { from, to, now = new Date()
       creditCardId: { in: cards.map(card => card.id) },
       periodEnd: { gte: new Date(`${rows.map(row => row.periodEnd).sort()[0]}T00:00:00.000Z`), lte: new Date(`${rows.map(row => row.periodEnd).sort().at(-1)}T00:00:00.000Z`) }
     },
-    select: { creditCardId: true, periodEnd: true, paidAt: true }
+    select: { creditCardId: true, periodEnd: true, paidAt: true, paidAmount: true }
   })
-  const paidByKey = new Map(paidStates.map(row => [`${row.creditCardId}:${dateOnly(row.periodEnd)}`, row.paidAt]))
+  const paidByKey = new Map(paidStates.map(row => [`${row.creditCardId}:${dateOnly(row.periodEnd)}`, row]))
   const today = saoPauloToday(now)
   return rows.map(row => {
-    const paidAt = paidByKey.get(`${row.creditCardId}:${row.periodEnd}`) || null
+    const paidState = paidByKey.get(`${row.creditCardId}:${row.periodEnd}`)
+    const paidAt = paidState?.paidAt || null
     return {
       ...row,
       total: row.totalCents / 100,
       totalCents: undefined,
       status: paidAt ? 'paid' : row.periodEnd < today ? 'closed' : 'open',
-      paidAt
+      paidAt,
+      paidAmount: paidAt ? Number(paidState?.paidAmount ?? row.totalCents / 100) : null
     }
   }).sort((a, b) => b.periodEnd.localeCompare(a.periodEnd) || a.cardName.localeCompare(b.cardName, 'pt-BR'))
+}
+
+export async function listCreditCardInvoicePayments(actor, { from, to, db = prisma } = {}) {
+  assertActor(actor)
+  const fromIndex = monthIndex(from)
+  const toIndex = monthIndex(to)
+  if (toIndex < fromIndex || toIndex - fromIndex > 36) {
+    throw Object.assign(new Error('O intervalo deve ter no máximo 37 meses.'), { statusCode: 400, code: 'INVALID_INVOICE_RANGE' })
+  }
+
+  const rows = await db.creditCardInvoice.findMany({
+    where: {
+      userId: actor.userId,
+      paidAt: {
+        gte: saoPauloMonthStartUtc(fromIndex),
+        lt: saoPauloMonthStartUtc(toIndex + 1)
+      },
+      paidAmount: { not: null }
+    },
+    select: { creditCardId: true, periodEnd: true, paidAt: true, paidAmount: true }
+  })
+
+  return rows.map(row => ({
+    creditCardId: row.creditCardId,
+    periodEnd: dateOnly(row.periodEnd),
+    paidAt: row.paidAt,
+    paidMonth: saoPauloMonth(row.paidAt),
+    amount: Number(row.paidAmount)
+  }))
 }
 
 export async function setCreditCardInvoicePaid(actor, { creditCardId, periodEnd, paid, now = new Date(), db = prisma } = {}) {
@@ -150,9 +194,8 @@ export async function setCreditCardInvoicePaid(actor, { creditCardId, periodEnd,
   })
   const invoice = invoiceRows.find(row => row.creditCardId === card.id && row.periodEnd === periodEnd)
   if (!invoice) throw Object.assign(new Error('Fatura não encontrada.'), { statusCode: 404, code: 'INVOICE_NOT_FOUND' })
-  if (paid && invoice.status === 'open') {
-    throw Object.assign(new Error('Só é possível marcar como paga uma fatura fechada.'), { statusCode: 409, code: 'INVOICE_NOT_CLOSED' })
-  }
+  // Pagar antes do fechamento é permitido (quitar adiantado): compras novas
+  // até o fechamento continuam entrando nesta fatura, o que a interface avisa.
   if (!paid) {
     await db.creditCardInvoice.deleteMany({ where: { userId: actor.userId, creditCardId: card.id, periodEnd: new Date(`${periodEnd}T00:00:00.000Z`) } })
     return { paidAt: null }
@@ -165,11 +208,29 @@ export async function setCreditCardInvoicePaid(actor, { creditCardId, periodEnd,
       periodStart: new Date(`${invoice.periodStart}T00:00:00.000Z`),
       periodEnd: new Date(`${invoice.periodEnd}T00:00:00.000Z`),
       dueDate: new Date(`${invoice.dueDate}T00:00:00.000Z`),
-      paidAt: now
+      paidAt: now,
+      paidAmount: invoice.total
     },
-    update: { paidAt: now }
+    update: { paidAt: now, paidAmount: invoice.total }
   })
-  return { paidAt: result.paidAt }
+  return { paidAt: result.paidAt, paidAmount: Number(result.paidAmount) }
+}
+
+export async function deleteCreditCardInvoice(actor, { creditCardId, periodEnd, now = new Date(), db = prisma } = {}) {
+  assertActor(actor)
+  if (typeof periodEnd !== 'string' || !DATE_RE.test(periodEnd)) {
+    throw Object.assign(new Error('Data de fechamento inválida.'), { statusCode: 400, code: 'INVALID_INVOICE_DATE' })
+  }
+  const month = monthString(monthIndex(periodEnd.slice(0, 7)))
+  const rows = await listCreditCardInvoices(actor, { from: monthString(monthIndex(month) - 1), to: monthString(monthIndex(month) + 1), now, db })
+  const invoice = rows.find(row => row.creditCardId === creditCardId && row.periodEnd === periodEnd)
+  if (!invoice) throw Object.assign(new Error('Fatura não encontrada.'), { statusCode: 404, code: 'INVOICE_NOT_FOUND' })
+
+  for (const transaction of invoice.transactions) await deleteTransaction(transaction.id, actor, db)
+  await db.creditCardInvoice.deleteMany({
+    where: { userId: actor.userId, creditCardId, periodEnd: new Date(`${periodEnd}T00:00:00.000Z`) }
+  })
+  return invoice.transactions.map(transaction => transaction.id)
 }
 
 export const creditCardInvoiceInternals = { monthIndex, dateAtMonthDay, invoicePeriodFor }

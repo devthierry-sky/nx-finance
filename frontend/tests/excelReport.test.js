@@ -28,7 +28,7 @@ test('filtra o mês, exclui investimentos e calcula em centavos', () => {
   assert.equal(report.transactions[2].categoryName, 'Alimentação')
   assert.equal(report.transactions[2].notes, 'Compra do mês')
   assert.equal(report.transactions[3].categoryName, 'Sem categoria')
-  assert.equal(report.fileName, 'Monevo_Relatorio_Financeiro_2026-12.xlsx')
+  assert.equal(report.fileName, 'NX_Finance_Relatorio_Financeiro_2026-12.xlsx')
   assert.equal(report.periodLabel, 'Dezembro de 2026')
   assert.match(report.generatedAtLabel, /15\/12\/2026.*14:30/)
 })

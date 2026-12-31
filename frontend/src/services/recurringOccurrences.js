@@ -157,7 +157,8 @@ export function normalizeRecurringBill(bill) {
     endDate: endDate ? toDateOnlyString(endDate) : null,
     paidOccurrences,
     legacyStatusMigrated,
-    autoCreate: bill.autoCreate === true,
+    autoCreate: bill.autoCreate === true || Boolean(bill.creditCardId),
+    creditCardId: bill.creditCardId || null,
     amountMode,
     occurrenceAmounts
   }
@@ -229,6 +230,7 @@ export function generateBillOccurrences(bill, periodStart, periodEnd, linkedTran
         amount: getOccurrenceAmount(normalizedBill, dateString, linkedTransactions),
         amountMode: normalizedBill.amountMode,
         categoryId: normalizedBill.categoryId,
+        creditCardId: normalizedBill.creditCardId || null,
         dueDate: dateString,
         frequency,
         status: normalizedBill.paidOccurrences.includes(dateString) ? 'paid' : 'pending',

@@ -58,3 +58,76 @@ function normalizeCsvDate(rawDate) {
   const brDate = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(rawDate).trim())
   return brDate ? `${brDate[3]}-${brDate[2]}-${brDate[1]}` : String(rawDate).trim()
 }
+
+function normalizeText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Sugere uma categoria com base em regras de palavra-chave (ex.: { keyword: 'uber', categoryId }).
+ */
+export function suggestCategoryForDescription(description, rules = []) {
+  const normalized = normalizeText(description)
+  if (!normalized) return null
+  for (const rule of rules) {
+    const keyword = normalizeText(rule?.keyword)
+    if (keyword && normalized.includes(keyword) && rule.categoryId) {
+      return rule.categoryId
+    }
+  }
+  return null
+}
+
+/**
+ * Marca linhas importadas que parecem duplicatas de transacoes ja existentes
+ * (mesma data, mesmo valor em centavos e descricao semelhante/igual).
+ */
+export function detectStatementDuplicates(rows = [], existingTransactions = []) {
+  const existingKeys = new Set()
+  const existingByDateAmount = new Map()
+
+  for (const tx of existingTransactions) {
+    const date = String(tx.date || '').slice(0, 10)
+    const cents = Math.round(Math.abs(Number(tx.amount) || 0) * 100)
+    const desc = normalizeText(tx.description)
+    const key = `${date}|${cents}|${desc}`
+    existingKeys.add(key)
+
+    const daKey = `${date}|${cents}`
+    const list = existingByDateAmount.get(daKey) || []
+    list.push(desc)
+    existingByDateAmount.set(daKey, list)
+  }
+
+  return rows.map((row) => {
+    const date = String(row.date || '').slice(0, 10)
+    const cents = Math.round(Math.abs(Number(row.amount) || 0) * 100)
+    const desc = normalizeText(row.description)
+    const exactMatch = existingKeys.has(`${date}|${cents}|${desc}`)
+    const candidates = existingByDateAmount.get(`${date}|${cents}`) || []
+    const fuzzyMatch = !exactMatch && candidates.some((existingDesc) => (
+      existingDesc && desc && (existingDesc.includes(desc) || desc.includes(existingDesc))
+    ))
+    return {
+      ...row,
+      isDuplicate: exactMatch || fuzzyMatch,
+      duplicateReason: exactMatch ? 'exact' : (fuzzyMatch ? 'similar_description' : null)
+    }
+  })
+}
+
+/**
+ * Aplica regras de categorizacao automatica e deteccao de duplicatas antes do preview.
+ */
+export function prepareStatementPreview(rows = [], { existingTransactions = [], rules = [] } = {}) {
+  const withDuplicates = detectStatementDuplicates(rows, existingTransactions)
+  return withDuplicates.map((row) => ({
+    ...row,
+    suggestedCategoryId: suggestCategoryForDescription(row.description, rules)
+  }))
+}

@@ -97,7 +97,7 @@ export function buildFinancialReportData(monthYear, transactions, categories, no
 
   const periodLabel = formatMonthYear(monthYear).charAt(0).toUpperCase() + formatMonthYear(monthYear).slice(1)
   const generatedAtLabel = now.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
-  const fileName = `Monevo_Relatorio_Financeiro_${monthYear}.xlsx`
+  const fileName = `NX_Finance_Relatorio_Financeiro_${monthYear}.xlsx`
 
   return {
     monthYear,
@@ -376,7 +376,7 @@ function buildWorksheet(reportData) {
   const merges = []
 
   // Cabeçalho
-  rows.push(buildRow(LAYOUT.titleRow, [xmlTextCell(`A${LAYOUT.titleRow}`, 'Monevo', STYLE.title)], { height: 30 }))
+  rows.push(buildRow(LAYOUT.titleRow, [xmlTextCell(`A${LAYOUT.titleRow}`, 'NX Finance', STYLE.title)], { height: 30 }))
   merges.push(`A${LAYOUT.titleRow}:F${LAYOUT.titleRow}`)
 
   rows.push(buildRow(LAYOUT.subtitleRow, [
@@ -675,7 +675,7 @@ ${chartTextPropertiesXml(9)}
 </c:catAx>
 <c:valAx>
 <c:axId val="50010002"/>
-<c:scaling><c:orientation val="minMax"/></c:scaling>
+<c:scaling><c:orientation val="minMax"/><c:min val="0"/></c:scaling>
 <c:delete val="0"/>
 <c:axPos val="l"/>
 <c:majorGridlines/>
@@ -715,7 +715,7 @@ function buildPieChartXml(reportData, firstSummaryRow, lastSummaryRow) {
 ${chartTitleXml('Distribuição das despesas')}
 <c:autoTitleDeleted val="0"/>
 <c:plotArea>
-<c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="0.05"/><c:y val="0.16"/><c:w val="0.5"/><c:h val="0.62"/></c:manualLayout></c:layout>
+<c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="0.03"/><c:y val="0.11"/><c:w val="0.56"/><c:h val="0.74"/></c:manualLayout></c:layout>
 <c:pieChart>
 <c:varyColors val="1"/>
 ${series}
@@ -847,8 +847,8 @@ function buildCoreXml(reportData) {
   return `${XML_DECLARATION}
 <cp:coreProperties xmlns:cp="${CORE_NS}" xmlns:dc="${DC_NS}" xmlns:dcterms="${DCTERMS_NS}" xmlns:dcmitype="${DCMITYPE_NS}" xmlns:xsi="${XSI_NS}">
 <dc:title>${escapeXml(`Relatório Financeiro - ${reportData.periodLabel}`)}</dc:title>
-<dc:creator>Monevo</dc:creator>
-<cp:lastModifiedBy>Monevo</cp:lastModifiedBy>
+<dc:creator>NX Finance</dc:creator>
+<cp:lastModifiedBy>NX Finance</cp:lastModifiedBy>
 <dcterms:created xsi:type="dcterms:W3CDTF">${timestamp}</dcterms:created>
 <dcterms:modified xsi:type="dcterms:W3CDTF">${timestamp}</dcterms:modified>
 </cp:coreProperties>`
@@ -857,10 +857,10 @@ function buildCoreXml(reportData) {
 function buildAppXml() {
   return `${XML_DECLARATION}
 <Properties xmlns="${EXT_PROPS_NS}">
-<Application>Monevo</Application>
+<Application>NX Finance</Application>
 <DocSecurity>0</DocSecurity>
 <ScaleCrop>false</ScaleCrop>
-<Company>Monevo</Company>
+<Company>NX Finance</Company>
 <LinksUpToDate>false</LinksUpToDate>
 <SharedDoc>false</SharedDoc>
 <HyperlinksChanged>false</HyperlinksChanged>

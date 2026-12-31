@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { CalendarClock, Check, Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import { dataService } from '../../services/dataService'
 import { getNextOccurrenceForBill, getUpcomingOccurrences } from '../../services/recurringOccurrences'
-import { formatCurrency, formatDate } from '../../utils/formatters'
+import { formatCurrency, formatDate, formatMonthYear } from '../../utils/formatters'
 import {
   Button,
   Input,
@@ -18,6 +18,7 @@ import {
 } from '../../components/common'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { shiftMonth } from '../../services/dashboardSummary'
+import { getCardShortLabel } from '../../services/creditCardInvoices'
 import '../../App.css'
 
 const FREQUENCIES = [
@@ -48,6 +49,7 @@ const AMOUNT_MODES = [
 const EMPTY_DATA = {
   bills: [],
   categories: [],
+  creditCards: [],
   nextOccurrences: {},
   upcomingOccurrences: []
 }
@@ -68,6 +70,7 @@ function createEmptyForm() {
     amount: '',
     amountMode: 'fixed',
     categoryId: '',
+    creditCardId: '',
     dueDay: '',
     frequency: 'monthly',
     startDate: getTodayString(),
@@ -82,10 +85,11 @@ function RecurringBillsPage() {
     const monthStart = getMonthStartString()
     const startMonth = monthStart.slice(0, 7)
     const endMonth = shiftMonth(startMonth, 13)
-    const [bills, transactions, categories] = await Promise.all([
+    const [bills, transactions, categories, creditCards] = await Promise.all([
       dataService.recurringBills.getAll({ signal }),
       dataService.transactions.getRange(startMonth, endMonth, { signal }),
-      dataService.categories.getByType('expense', { signal })
+      dataService.categories.getByType('expense', { signal }),
+      dataService.creditCards.getAll({ signal }).catch(() => [])
     ])
 
     const nextByBill = {}
@@ -98,12 +102,18 @@ function RecurringBillsPage() {
     return {
       bills,
       categories,
+      creditCards,
       nextOccurrences: nextByBill,
       upcomingOccurrences: getUpcomingOccurrences(bills, transactions, 60, monthStart)
     }
   }, [])
   const bills = data?.bills ?? EMPTY_DATA.bills
   const categories = data?.categories ?? EMPTY_DATA.categories
+  const creditCards = data?.creditCards ?? EMPTY_DATA.creditCards
+  const getCardLabel = (creditCardId) => {
+    const card = creditCards.find(item => item.id === creditCardId)
+    return card ? getCardShortLabel(card) : null
+  }
   const nextOccurrences = data?.nextOccurrences ?? EMPTY_DATA.nextOccurrences
   const upcomingOccurrences = data?.upcomingOccurrences ?? EMPTY_DATA.upcomingOccurrences
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -140,6 +150,7 @@ function RecurringBillsPage() {
         amount: String(bill.amount),
         amountMode: bill.amountMode || 'fixed',
         categoryId: bill.categoryId || '',
+        creditCardId: bill.creditCardId || '',
         dueDay: String(bill.dueDay || anchor.getDate()),
         frequency: bill.frequency || 'monthly',
         startDate,
@@ -195,11 +206,12 @@ function RecurringBillsPage() {
       amount: Number(formData.amount),
       amountMode: formData.amountMode,
       categoryId: formData.categoryId || null,
+      creditCardId: formData.creditCardId || null,
       dueDay,
       startDate: formData.startDate,
       endDate: formData.endDate || null,
       frequency: formData.frequency,
-      autoCreate: formData.autoCreate
+      autoCreate: formData.creditCardId ? true : formData.autoCreate
     }
 
     setIsSavingBill(true)
@@ -348,7 +360,7 @@ function RecurringBillsPage() {
     }
   }
 
-  const pendingUpcoming = upcomingOccurrences.filter(occurrence => occurrence.status !== 'paid')
+  const pendingUpcoming = upcomingOccurrences.filter(occurrence => occurrence.status !== 'paid' && !occurrence.creditCardId)
   const overdueUpcoming = pendingUpcoming.filter(occurrence => occurrence.dueDate < getTodayString())
 
   return (
@@ -412,9 +424,11 @@ function RecurringBillsPage() {
                         <span>{bill.description}</span>
                       </span>
                     </h3>
-                    {nextOccurrence
-                      ? <StatusBadge status={nextStatus} />
-                      : <Badge variant="default">Encerrada</Badge>}
+                    {!nextOccurrence
+                      ? <Badge variant="default">Encerrada</Badge>
+                      : bill.creditCardId && nextOccurrence.status !== 'paid'
+                        ? <Badge variant="info">Automática no cartão</Badge>
+                        : <StatusBadge status={nextStatus} />}
                   </div>
                   <CardContent>
                     <div className="recurring-bill-details">
@@ -437,6 +451,11 @@ function RecurringBillsPage() {
                     <div className="recurring-bill-meta-row">
                       <Badge variant="info">{FREQUENCY_LABELS[bill.frequency] || bill.frequency}</Badge>
                       {bill.amountMode === 'variable' && <Badge variant="warning">Valor variável</Badge>}
+                      {bill.creditCardId && (
+                        <Badge variant="info">
+                          No cartão{getCardLabel(bill.creditCardId) ? ` · ${getCardLabel(bill.creditCardId)}` : ''}
+                        </Badge>
+                      )}
                       {category && <Badge variant="default">{category.name}</Badge>}
                       {bill.endDate && <Badge variant="default">Até {formatDate(bill.endDate)}</Badge>}
                     </div>
@@ -446,7 +465,13 @@ function RecurringBillsPage() {
                     </p>
 
                     <div className="recurring-bill-actions">
-                      {nextOccurrence && (
+                      {nextOccurrence && bill.creditCardId ? (
+                        <span className="form-hint" role="status">
+                          {nextOccurrence.status === 'paid'
+                            ? 'Despesa lançada no cartão.'
+                            : 'Despesa lançada automaticamente no vencimento.'}
+                        </span>
+                      ) : nextOccurrence && (
                         <Button
                           variant={nextOccurrence.status === 'paid' ? 'secondary' : 'success'}
                           size="sm"
@@ -524,15 +549,41 @@ function RecurringBillsPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {upcomingOccurrences.map((occurrence) => {
+                    {upcomingOccurrences.flatMap((occurrence, index) => {
                       const category = occurrence.categoryId ? getCategory(occurrence.categoryId) : null
-                      return (
+                      const monthKey = occurrence.dueDate.slice(0, 7)
+                      const previousMonthKey = index > 0 ? upcomingOccurrences[index - 1].dueDate.slice(0, 7) : null
+                      const rows = []
+                      if (monthKey !== previousMonthKey) {
+                        const monthCount = upcomingOccurrences.filter(item => item.dueDate.slice(0, 7) === monthKey).length
+                        const monthLabel = formatMonthYear(monthKey)
+                        if (previousMonthKey) {
+                          rows.push(
+                            <tr key={`month-gap-${monthKey}`} className="recurring-month-gap" aria-hidden="true">
+                              <td colSpan={6} />
+                            </tr>
+                          )
+                        }
+                        rows.push(
+                          <tr key={`month-${monthKey}`} className="recurring-month-separator">
+                            <td colSpan={6}>
+                              <span>{monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1)}</span>
+                              <span className="recurring-month-count">{monthCount} {monthCount === 1 ? 'lançamento' : 'lançamentos'}</span>
+                            </td>
+                          </tr>
+                        )
+                      }
+                      rows.push(
                         <tr key={occurrence.id}>
                           <td>{formatDate(occurrence.dueDate)}</td>
                           <td>{occurrence.description}</td>
                           <td>{category ? category.name : '—'}</td>
                           <td style={{ fontWeight: 600 }}>{formatCurrency(occurrence.amount)}</td>
-                          <td><StatusBadge status={getOccurrenceStatus(occurrence)} /></td>
+                          <td>
+                            {occurrence.creditCardId && occurrence.status !== 'paid'
+                              ? <Badge variant="info">Automático no cartão</Badge>
+                              : <StatusBadge status={getOccurrenceStatus(occurrence)} />}
+                          </td>
                           <td>
                             <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
                               {occurrence.amountMode === 'variable' && (
@@ -545,18 +596,23 @@ function RecurringBillsPage() {
                                   Editar valor
                                 </Button>
                               )}
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => handleToggleOccurrence(occurrence)}
-                                disabled={Boolean(busyOccurrence)}
-                              >
-                                {occurrence.status === 'paid' ? 'Desmarcar' : 'Marcar pago'}
-                              </Button>
+                              {occurrence.creditCardId ? (
+                                <span className="form-hint" role="status">Automático no cartão</span>
+                              ) : (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => handleToggleOccurrence(occurrence)}
+                                  disabled={Boolean(busyOccurrence)}
+                                >
+                                  {occurrence.status === 'paid' ? 'Desmarcar' : 'Marcar pago'}
+                                </Button>
+                              )}
                             </div>
                           </td>
                         </tr>
                       )
+                      return rows
                     })}
                   </tbody>
                 </table>
@@ -621,39 +677,79 @@ function RecurringBillsPage() {
             </p>
           )}
 
-          <Input
-            name="startDate"
-            label={isDayBased ? 'Data de início' : 'Primeira ocorrência'}
-            type="date"
-            value={formData.startDate}
-            onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
-            error={errors.startDate}
-            required
-          />
-
-          {isDayBased && (
+          {isDayBased ? (
+            <div className="form-grid-2">
+              <Input
+                name="startDate"
+                label={formData.creditCardId ? 'Primeira cobrança' : 'Data de início'}
+                type="date"
+                value={formData.startDate}
+                onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
+                error={errors.startDate}
+                required
+              />
+              <Input
+                name="dueDay"
+                label={formData.creditCardId ? 'Dia da cobrança no cartão' : 'Dia do vencimento'}
+                type="number"
+                min="1"
+                max="31"
+                value={formData.dueDay}
+                onChange={(e) => setFormData({ ...formData, dueDay: e.target.value })}
+                error={errors.dueDay}
+                placeholder="Ex: 10"
+                required
+              />
+            </div>
+          ) : (
             <Input
-              name="dueDay"
-              label="Dia do vencimento"
-              type="number"
-              min="1"
-              max="31"
-              value={formData.dueDay}
-              onChange={(e) => setFormData({ ...formData, dueDay: e.target.value })}
-              error={errors.dueDay}
-              placeholder="Ex: 10"
+              name="startDate"
+              label="Primeira ocorrência"
+              type="date"
+              value={formData.startDate}
+              onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
+              error={errors.startDate}
               required
             />
           )}
 
+          <p className="form-hint">
+            {formData.creditCardId
+              ? 'A cobrança cai no cartão nesse dia todo mês (ex.: dia 18); a fatura fecha e vence nas datas do próprio cartão.'
+              : 'O início é a primeira ocorrência; o dia do vencimento se repete todo mês (dia 31 vira último dia do mês).'}
+          </p>
+
           <Input
             name="endDate"
-            label="Data final (opcional)"
+            label={formData.creditCardId ? 'Cobrar até (opcional)' : 'Data final (opcional)'}
             type="date"
             value={formData.endDate}
             onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
             error={errors.endDate}
           />
+          <p className="form-hint">
+            Última {formData.creditCardId ? 'cobrança' : 'ocorrência'} incluída. Deixe vazio para repetir sem fim.
+          </p>
+
+          <Select
+            name="creditCardId"
+            label="Cartão (opcional)"
+            value={formData.creditCardId}
+            onChange={(e) => setFormData({ ...formData, creditCardId: e.target.value })}
+            options={creditCards.map(card => ({ value: card.id, label: getCardShortLabel(card) }))}
+            placeholder="Não é no cartão"
+          />
+
+          {formData.creditCardId ? (
+            <p className="form-hint">
+              Conta no cartão: não há “marcar como paga”. A despesa é lançada automaticamente
+              em Movimentações no vencimento e entra na fatura deste cartão.
+            </p>
+          ) : creditCards.length === 0 ? (
+            <p className="form-hint">
+              Cadastre um cartão na página de Faturas para lançar recorrentes direto na fatura.
+            </p>
+          ) : null}
 
           <Select
             name="categoryId"
@@ -665,10 +761,24 @@ function RecurringBillsPage() {
           />
 
           <label className="recurring-auto-create-option">
-            <input type="checkbox" checked={formData.autoCreate} onChange={event => setFormData({ ...formData, autoCreate: event.target.checked })} />
+            <input
+              type="checkbox"
+              checked={formData.creditCardId ? true : formData.autoCreate}
+              disabled={Boolean(formData.creditCardId)}
+              onChange={event => setFormData({ ...formData, autoCreate: event.target.checked })}
+            />
             <span className="recurring-auto-create-option__copy">
-              <strong>Criar conta pendente automaticamente no vencimento</strong>
-              <small>Na data de vencimento, ela aparece como pendente. A despesa só entra no extrato e afeta o saldo quando você marcar como paga.</small>
+              {formData.creditCardId ? (
+                <>
+                  <strong>Criar despesa automaticamente no cartão</strong>
+                  <small>No vencimento, a despesa entra em Movimentações já vinculada ao cartão e cai na fatura — sem marcar como paga.</small>
+                </>
+              ) : (
+                <>
+                  <strong>Criar conta pendente automaticamente no vencimento</strong>
+                  <small>Na data de vencimento, ela aparece como pendente. A despesa só entra no extrato e afeta o saldo quando você marcar como paga.</small>
+                </>
+              )}
             </span>
           </label>
 

@@ -85,6 +85,11 @@ export async function createInvestment(actor, data) {
       cdiPercent: data.cdiPercent ?? null,
       quantity: data.quantity ?? null,
       currentPrice: data.currentPrice ?? null,
+      currentPriceAt: data.currentPrice == null
+        ? null
+        : data.currentPriceAt
+          ? new Date(data.currentPriceAt)
+          : new Date(),
       fixedIncomeType: data.fixedIncomeType ?? null,
       indexer: data.indexer ?? null,
       rate: data.rate ?? null,
@@ -136,6 +141,15 @@ export async function updateInvestment(actor, id, data) {
     where: ownerWhere(actor, { id }),
     data: {
       ...data,
+      // Valor manual salvo agora vira âncora datada: a rentabilidade
+      // automática rende a partir dele, sem sobrescrever a correção.
+      ...(data.currentPrice !== undefined && {
+        currentPriceAt: data.currentPrice == null
+          ? null
+          : data.currentPriceAt
+            ? new Date(data.currentPriceAt)
+            : new Date()
+      }),
       name,
       ...(data.date && {
         date: new Date(`${data.date}T00:00:00.000Z`)

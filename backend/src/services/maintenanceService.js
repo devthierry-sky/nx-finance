@@ -109,6 +109,7 @@ const recurringBillSchema = z.object({
   amount: positiveAmount,
   amountMode: z.enum(['fixed', 'variable']).default('fixed'),
   categoryId: nullableId,
+  creditCardId: nullableId.optional(),
   dueDay: z.number().int().min(1).max(31),
   frequency: z.enum(['weekly', 'biweekly', 'monthly', 'quarterly', 'semiannual', 'yearly']),
   startDate: dateString,
@@ -174,7 +175,7 @@ const goalSchema = z.object({
   name: z.string().trim().min(1).max(100),
   targetAmount: positiveAmount,
   currentAmount: nonNegativeAmount.optional(),
-  deadline: dateString,
+  deadline: dateString.nullable().optional(),
   categoryId: nullableId,
   createdAt: timestamp,
   updatedAt: timestamp
@@ -272,6 +273,7 @@ const creditCardInvoiceSchema = z.object({
   periodEnd: dateString,
   dueDate: dateString,
   paidAt: timestamp.nullable().optional(),
+  paidAmount: nullableNumber,
   createdAt: timestamp,
   updatedAt: timestamp
 })
@@ -500,7 +502,7 @@ export async function exportSnapshot(actor, client = prisma, { includeAttachment
     transactions: transactions.map(serializeTransaction),
     transactionAttachments,
     creditCards: creditCards.map(card => ({ ...card, creditLimit: toNumber(card.creditLimit) })),
-    creditCardInvoices: creditCardInvoices.map(invoice => ({ ...invoice, periodStart: formatDate(invoice.periodStart), periodEnd: formatDate(invoice.periodEnd), dueDate: formatDate(invoice.dueDate), paidAt: invoice.paidAt?.toISOString() ?? null })),
+    creditCardInvoices: creditCardInvoices.map(invoice => ({ ...invoice, paidAmount: toNumber(invoice.paidAmount), periodStart: formatDate(invoice.periodStart), periodEnd: formatDate(invoice.periodEnd), dueDate: formatDate(invoice.dueDate), paidAt: invoice.paidAt?.toISOString() ?? null })),
     budgets: budgets.map(serializeBudget),
     goals: goals.map(serializeGoal),
     investmentTransactions: investmentTransactions.map(serializeInvestmentTransaction),
@@ -854,6 +856,20 @@ export async function importSnapshot(input, options = {}) {
       if (card.id) creditCardMap.set(card.id, existing.id)
     }
 
+    // Cartões são importados depois das recorrentes: liga cada conta ao seu
+    // cartão (se havia um) numa segunda passagem.
+    for (const [index, bill] of data.recurringBills.entries()) {
+      if (!bill.creditCardId) continue
+      const billId = recurringBillMap.get(bill.id ?? `bill-${index}`)
+      const creditCardId = creditCardMap.get(bill.creditCardId) ?? null
+      if (billId) {
+        await tx.recurringBill.update({
+          where: { id: billId },
+          data: { creditCardId, autoCreate: creditCardId ? true : bill.autoCreate }
+        })
+      }
+    }
+
     async function upsertOccurrence({
       id,
       billId,
@@ -1144,9 +1160,12 @@ export async function importSnapshot(input, options = {}) {
       const where = { creditCardId_periodEnd: { creditCardId, periodEnd: toDate(invoice.periodEnd) } }
       const existing = await tx.creditCardInvoice.findUnique({ where })
       if (existing) {
-        if (invoice.paidAt && !existing.paidAt) {
-          await tx.creditCardInvoice.update({ where: { id: existing.id }, data: { paidAt: toTimestamp(invoice.paidAt) } })
+        const update = {}
+        if (invoice.paidAt && !existing.paidAt) update.paidAt = toTimestamp(invoice.paidAt)
+        if (invoice.paidAmount !== null && invoice.paidAmount !== undefined && existing.paidAmount === null) {
+          update.paidAmount = invoice.paidAmount
         }
+        if (Object.keys(update).length) await tx.creditCardInvoice.update({ where: { id: existing.id }, data: update })
         report.creditCardInvoices.reused += 1
       } else {
         await tx.creditCardInvoice.create({ data: {
@@ -1156,6 +1175,7 @@ export async function importSnapshot(input, options = {}) {
           periodEnd: toDate(invoice.periodEnd),
           dueDate: toDate(invoice.dueDate),
           paidAt: toTimestamp(invoice.paidAt),
+          paidAmount: invoice.paidAmount ?? null,
           ...(toTimestamp(invoice.createdAt) ? { createdAt: toTimestamp(invoice.createdAt) } : {}),
           ...(toTimestamp(invoice.updatedAt) ? { updatedAt: toTimestamp(invoice.updatedAt) } : {})
         } })
@@ -1221,7 +1241,7 @@ export async function importSnapshot(input, options = {}) {
 
       if (!existing) {
         existing = await tx.goal.findFirst({
-          where: { userId: actor.userId, name: goal.name, deadline: toDate(goal.deadline) }
+          where: { userId: actor.userId, name: goal.name, deadline: goal.deadline ? toDate(goal.deadline) : null }
         })
       }
 
@@ -1235,7 +1255,7 @@ export async function importSnapshot(input, options = {}) {
             name: goal.name,
             targetAmount: goal.targetAmount,
             currentAmount: goal.currentAmount ?? 0,
-            deadline: toDate(goal.deadline),
+            deadline: goal.deadline ? toDate(goal.deadline) : null,
             categoryId,
             ...(toTimestamp(goal.createdAt) ? { createdAt: toTimestamp(goal.createdAt) } : {}),
             ...(toTimestamp(goal.updatedAt) ? { updatedAt: toTimestamp(goal.updatedAt) } : {})

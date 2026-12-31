@@ -1,6 +1,6 @@
 ﻿
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownCircle,
   CalendarDays,
@@ -11,6 +11,7 @@ import {
   Wallet
 } from 'lucide-react'
 import { dataService } from '../../services/dataService'
+import InvestmentsSmartTools from '../../components/investments/InvestmentsSmartTools'
 import { formatCurrency, formatDate, formatMonthYear } from '../../utils/formatters'
 import {
   Button,
@@ -246,16 +247,18 @@ function Investments() {
     operations.find(operation => operation.investmentId === investmentId)?.investment?.name ||
     'Ativo'
 
-  const refreshQuotes = useCallback(async () => {
+  const refreshQuotes = useCallback(async ({ force = true, silent = false } = {}) => {
     if (isRefreshingQuotes) return
     setIsRefreshingQuotes(true)
     try {
-      const result = await dataService.marketData.refreshQuotes()
+      const result = await dataService.marketData.refreshQuotes(force)
       const failed = result.failed?.length ?? 0
-      notify(
-        `${result.updated?.length ?? 0} cotação(ões) atualizada(s)${failed > 0 ? `; ${failed} falha(s)` : ''}.`,
-        { tone: failed > 0 ? 'warning' : 'success' }
-      )
+      if (!silent) {
+        notify(
+          `${result.updated?.length ?? 0} cotação(ões) atualizada(s)${failed > 0 ? `; ${failed} falha(s)` : ''}. Rentabilidade recalculada.`,
+          { tone: failed > 0 ? 'warning' : 'success' }
+        )
+      }
       for (const failure of (result.failed ?? []).slice(0, 3)) {
         notify(`${failure.ticker}: ${failure.message}`, { tone: 'error' })
       }
@@ -266,6 +269,31 @@ function Investments() {
       setIsRefreshingQuotes(false)
     }
   }, [isRefreshingQuotes, notify, reload])
+
+  // Cotações automáticas: ao abrir a página, atualiza em segundo plano
+  // (sem forçar) quando há ticker sem cotação recente ou renda fixa
+  // (que depende dos benchmarks CDI/IPCA recém-atualizados no backend).
+  const autoRefreshAttempted = useRef(false)
+  useEffect(() => {
+    if (autoRefreshAttempted.current || !data) return
+    const staleBefore = Date.now() - 30 * 60 * 1000
+    const needsRefresh = positions.some(position => {
+      if (position.assetClass === 'Renda fixa') return true
+      if (!position.ticker) return false
+      if (!position.lastQuoteAt) return true
+      const quotedAt = new Date(position.lastQuoteAt).getTime()
+      return Number.isNaN(quotedAt) || quotedAt < staleBefore
+    })
+    if (!needsRefresh) {
+      autoRefreshAttempted.current = true
+      return
+    }
+    const timer = window.setTimeout(() => {
+      autoRefreshAttempted.current = true
+      void refreshQuotes({ force: false, silent: true })
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [data, positions, refreshQuotes])
 
   useEffect(() => {
     const handleCommand = (event) => {
@@ -519,7 +547,7 @@ function Investments() {
           </p>
         </div>
         <div className="page-header-actions">
-          <Button variant="secondary" onClick={refreshQuotes} disabled={isRefreshingQuotes}>
+          <Button variant="secondary" onClick={() => refreshQuotes({ force: true })} disabled={isRefreshingQuotes}>
             <RefreshCw size={16} strokeWidth={2} aria-hidden="true" className={isRefreshingQuotes ? 'btn-spinner' : ''} />
             {isRefreshingQuotes ? 'Atualizando...' : 'Atualizar cotações'}
           </Button>
@@ -561,7 +589,7 @@ function Investments() {
                   icon={Wallet}
                   label="Patrimônio atual"
                   value={formatCurrency(summary.currentValue ?? 0)}
-                  hint="Quantidade × última cotação ou valor manual"
+                  hint="Cotação automática, valor manual ou rentabilidade da renda fixa (CDI/taxa)"
                   tone="patrimony"
                   masked
                 />
@@ -576,7 +604,9 @@ function Investments() {
                   icon={TrendingUp}
                   label="Resultado nominal"
                   value={formatCurrency(summary.nominalResult ?? 0)}
-                  hint="Patrimônio − líquido investido"
+                  hint={(summary.netInvested ?? 0) > 0
+                    ? `${(((summary.nominalResult ?? 0) / summary.netInvested) * 100).toFixed(2).replace('.', ',')}% sobre o líquido investido · atualizado automaticamente`
+                    : 'Patrimônio − líquido investido'}
                   tone={(summary.nominalResult ?? 0) < 0 ? 'negative' : 'positive'}
                   masked
                 />
@@ -702,6 +732,7 @@ function Investments() {
                   </div>
                 )}
               </section>
+              <InvestmentsSmartTools positions={positions} />
             </section>
           )}
 
@@ -757,9 +788,18 @@ function Investments() {
                             {position.valueSource === 'cost' && (
                               <div className="form-hint" style={{ margin: 0 }}>custo (sem cotação)</div>
                             )}
-                            {position.assetClass === 'Renda fixa' && position.currentValue > 0 && position.cdiPercent > 0 && (
-                              <div className="form-hint" style={{ margin: 0, color: 'var(--color-success)' }}>
-                                Est. 12m: +{formatCurrency(position.currentValue * (0.105 * (Number(position.cdiPercent) / 100)))}
+                            {position.valueSource === 'cdi_estimate' && (
+                              <div className="form-hint" style={{ margin: 0, color: 'var(--color-success)' }}>rentabilidade automática (CDI)</div>
+                            )}
+                            {position.valueSource === 'rate_estimate' && (
+                              <div className="form-hint" style={{ margin: 0, color: 'var(--color-success)' }}>rentabilidade automática (taxa contratada)</div>
+                            )}
+                            {position.valueSource === 'market' && position.lastQuoteAt && (
+                              <div className="form-hint" style={{ margin: 0 }}>cotação automática</div>
+                            )}
+                            {position.valueSource === 'manual' && (
+                              <div className="form-hint" style={{ margin: 0 }}>
+                                corrigido manualmente{position.currentPriceAt ? ` em ${formatDate(position.currentPriceAt)}` : ''} · rende automaticamente daí em diante
                               </div>
                             )}
                           </td>
@@ -895,10 +935,11 @@ function Investments() {
         {valueModal && (
           <form onSubmit={saveValue} noValidate>
             <p className="form-hint" style={{ marginTop: 0 }}>
-              {valueModal.asset.name}: informe o valor atual.
+              {valueModal.asset.name}: informe o saldo real atual (ex.: o que aparece no Inter).
               {Number(valueModal.asset.quantity) > 0
                 ? ' O valor será multiplicado pela quantidade.'
                 : ' Sem quantidade, o valor é tratado como total.'}
+              {' '}Ele vira a âncora de hoje: a rentabilidade automática passa a render a partir deste valor.
             </p>
             <Input
               name="manual-value"

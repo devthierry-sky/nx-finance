@@ -88,6 +88,7 @@ test('update de conta recorrente mescla o registro atual e envia o contrato comp
     amount: 150,
     amountMode: 'variable',
     categoryId: 'cat-1',
+    creditCardId: null,
     dueDay: 5,
     frequency: 'monthly',
     startDate: '2026-01-05',

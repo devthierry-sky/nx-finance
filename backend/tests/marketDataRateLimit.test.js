@@ -6,6 +6,7 @@ import {
   quoteRefreshLimiter
 } from '../src/routes/marketDataRoutes.js'
 import marketDataRoutes from '../src/routes/marketDataRoutes.js'
+import { requireAuth } from '../src/middleware/auth.js'
 
 function response() {
   return {
@@ -60,6 +61,11 @@ test('limites ficam somente nas rotas POST de atualização; GETs seguem sem lim
   for (const path of ['/status', '/quotes/:ticker', '/investments/:id/price-history', '/benchmarks']) {
     const route = routes.find(item => item.path === path && item.method === 'get')
     assert.ok(route)
-    assert.equal(route.handlers.length, 1)
+    if (path === '/investments/:id/price-history') {
+      assert.equal(route.handlers[0], requireAuth)
+      assert.equal(route.handlers.length, 2)
+    } else {
+      assert.equal(route.handlers.length, 1)
+    }
   }
 })

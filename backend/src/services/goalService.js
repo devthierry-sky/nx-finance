@@ -52,7 +52,7 @@ export async function createGoal(actor, data) {
       name: data.name,
       targetAmount: data.targetAmount,
       currentAmount: data.currentAmount ?? 0,
-      deadline: new Date(`${data.deadline}T00:00:00.000Z`),
+      deadline: data.deadline ? new Date(`${data.deadline}T00:00:00.000Z`) : null,
       categoryId: data.categoryId ?? null
     }
   })
@@ -76,7 +76,7 @@ export async function updateGoal(actor, id, data) {
       name: data.name,
       targetAmount: data.targetAmount,
       currentAmount: data.currentAmount,
-      deadline: new Date(`${data.deadline}T00:00:00.000Z`),
+      deadline: data.deadline ? new Date(`${data.deadline}T00:00:00.000Z`) : null,
       categoryId: data.categoryId ?? null
     }
   })

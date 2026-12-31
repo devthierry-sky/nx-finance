@@ -217,7 +217,8 @@ function normalizeRecurringBillRecord(record, index, issues) {
     paidOccurrences: normalized.paidOccurrences,
     occurrenceAmounts: normalized.occurrenceAmounts,
     legacyStatusMigrated: true,
-    autoCreate: normalized.autoCreate === true
+    autoCreate: normalized.autoCreate === true,
+    creditCardId: nullableId(normalized.creditCardId)
   }
 }
 
@@ -300,7 +301,7 @@ function normalizeGoal(record, index, issues) {
   if (!Number.isFinite(currentAmount) || currentAmount < 0) {
     pushIssue(issues, 'error', 'goals', id, 'Meta com valor atual inválido.')
   }
-  if (!deadline) pushIssue(issues, 'error', 'goals', id, 'Meta sem data limite válida.')
+  if (record.deadline && !/^\d{4}-\d{2}-\d{2}$/.test(deadline || '')) pushIssue(issues, 'error', 'goals', id, 'Meta com data limite inválida.')
 
   return {
     id,

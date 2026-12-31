@@ -40,18 +40,80 @@ export function isBillDueOnDate(bill, today) {
 }
 
 export async function processAutomaticRecurringBills(today = localToday(), { db = prisma } = {}) {
-  const bills = await db.recurringBill.findMany({ where: { autoCreate: true }, select: { id: true, userId: true, frequency: true, startDate: true, endDate: true, dueDay: true } })
+  const bills = await db.recurringBill.findMany({
+    where: { OR: [{ autoCreate: true }, { creditCardId: { not: null } }] },
+    select: { id: true, userId: true, frequency: true, startDate: true, endDate: true, dueDay: true, creditCardId: true }
+  })
   let created = 0
   for (const bill of bills) {
     if (!bill.userId || !isBillDueOnDate(bill, today)) continue
     try {
-      const result = await createPendingOccurrence({ userId: bill.userId }, bill.id, today, db)
+      // Conta recorrente no cartão não fica pendente para "marcar como paga":
+      // no vencimento a despesa já nasce lançada no cartão (e cai na fatura).
+      const result = bill.creditCardId
+        ? await createAutomaticCardExpense({ userId: bill.userId }, bill.id, today, db)
+        : await createPendingOccurrence({ userId: bill.userId }, bill.id, today, db)
       if (result.created) created += 1
     } catch (error) {
       logger.error({ err: error, recurringBillId: bill.id, dueDate: today }, 'Automatic recurring occurrence failed')
     }
   }
   return { created, checked: bills.length, date: today }
+}
+
+async function createAutomaticCardExpense(actor, id, date, db = prisma) {
+  assertActor(actor)
+
+  return withSerializableRetry(async tx => {
+    const bill = await assertOwnedResource(tx, 'recurringBill', id, actor)
+    validateOccurrenceDate(bill, date)
+
+    const occurrence = await getOrCreateOccurrence(tx, actor, bill, date)
+    let transaction = await findLinkedTransaction(tx, actor, occurrence, id, date)
+
+    if (transaction && occurrence.isPaid) {
+      return { created: false, occurrence, transaction }
+    }
+
+    let created = false
+    if (!transaction) {
+      const amount = Number(occurrence.amount) > 0
+        ? Number(occurrence.amount)
+        : Number(bill.amount)
+
+      transaction = await tx.transaction.create({
+        data: {
+          userId: actor.userId,
+          description: bill.description,
+          amount,
+          type: 'expense',
+          date: toDate(date),
+          categoryId: bill.categoryId,
+          recurringBillId: bill.id,
+          recurringOccurrenceDate: toDate(date),
+          creditCardId: bill.creditCardId ?? null
+        }
+      })
+      created = true
+    } else if (bill.creditCardId && transaction.creditCardId !== bill.creditCardId) {
+      transaction = await tx.transaction.update({
+        where: ownerWhere(actor, { id: transaction.id }),
+        data: { creditCardId: bill.creditCardId }
+      })
+    }
+
+    const updatedOccurrence = await tx.recurringBillOccurrence.update({
+      where: { id: occurrence.id },
+      data: {
+        isPaid: true,
+        paidAt: occurrence.paidAt ?? new Date(),
+        transactionId: transaction.id,
+        amount: Number(transaction.amount)
+      }
+    })
+
+    return { created, occurrence: updatedOccurrence, transaction }
+  }, { retryOn: ['P2034', 'P2002'], client: db })
 }
 
 function serializeTransaction(transaction) {
@@ -107,6 +169,16 @@ async function validateCategory(actor, categoryId) {
   }
 }
 
+async function validateCreditCard(actor, creditCardId) {
+  if (!creditCardId) return
+
+  const card = await prisma.creditCard.findFirst({
+    where: { id: creditCardId, userId: actor.userId },
+    select: { id: true }
+  })
+  if (!card) throw new Error('INVALID_CREDIT_CARD')
+}
+
 const billInclude = {
   category: true,
   transactions: {
@@ -143,6 +215,7 @@ export async function getRecurringBillById(actor, id) {
 export async function createRecurringBill(actor, data) {
   const { userId } = assertActor(actor)
   await validateCategory(actor, data.categoryId)
+  await validateCreditCard(actor, data.creditCardId)
 
   const bill = await prisma.recurringBill.create({
     data: {
@@ -151,12 +224,14 @@ export async function createRecurringBill(actor, data) {
       amount: data.amount,
       amountMode: data.amountMode,
       categoryId: data.categoryId ?? null,
+      creditCardId: data.creditCardId ?? null,
       dueDay: data.dueDay,
       frequency: data.frequency,
       startDate: toDate(data.startDate),
       endDate: data.endDate ? toDate(data.endDate) : null,
       legacyStatusMigrated: data.legacyStatusMigrated ?? false,
-      autoCreate: data.autoCreate ?? false
+      // No cartão a despesa é lançada automaticamente no vencimento.
+      autoCreate: data.creditCardId ? true : (data.autoCreate ?? false)
     },
     include: billInclude
   })
@@ -168,6 +243,7 @@ export async function createRecurringBill(actor, data) {
 export async function updateRecurringBill(actor, id, data) {
   const { userId } = assertActor(actor)
   await validateCategory(actor, data.categoryId)
+  await validateCreditCard(actor, data.creditCardId)
 
   return withSerializableRetry(async tx => {
     const current = await assertOwnedResource(tx, 'recurringBill', id, actor)
@@ -191,13 +267,16 @@ export async function updateRecurringBill(actor, id, data) {
         amount: data.amount,
         amountMode: data.amountMode,
         categoryId: data.categoryId ?? null,
+        creditCardId: data.creditCardId === undefined ? current.creditCardId : data.creditCardId,
         dueDay: data.dueDay,
         frequency: data.frequency,
         startDate: toDate(data.startDate),
         endDate: data.endDate ? toDate(data.endDate) : null,
         legacyStatusMigrated:
           data.legacyStatusMigrated ?? current.legacyStatusMigrated,
-        autoCreate: data.autoCreate ?? current.autoCreate
+        autoCreate: data.creditCardId
+          ? true
+          : (data.autoCreate ?? current.autoCreate)
       },
       include: billInclude
     })
@@ -334,7 +413,8 @@ export async function markOccurrencePaid(actor, id, date) {
           date: toDate(date),
           categoryId: bill.categoryId,
           recurringBillId: bill.id,
-          recurringOccurrenceDate: toDate(date)
+          recurringOccurrenceDate: toDate(date),
+          creditCardId: bill.creditCardId ?? null
         }
       })
       created = true

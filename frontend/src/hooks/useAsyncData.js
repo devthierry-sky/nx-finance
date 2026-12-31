@@ -20,11 +20,14 @@ export function useAsyncData(loader, deps = [], options = {}) {
     const controller = new AbortController()
     let active = true
 
-    if (resetOnLoad) {
-      Promise.resolve().then(() => {
-        if (active) setState(prev => ({ ...prev, data: null, error: null }))
-      })
-    }
+    Promise.resolve().then(() => {
+      if (!active) return
+      setState(prev => ({
+        data: resetOnLoad ? null : prev.data,
+        loading: true,
+        error: null
+      }))
+    })
 
     Promise.resolve()
       .then(() => loaderRef.current({ signal: controller.signal }))
