@@ -5,11 +5,13 @@ import { useAsyncData } from '../hooks/useAsyncData'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { useMonth } from '../context/monthState'
 import { useSession } from '../context/sessionState'
+import { useTransactionUndo } from '../context/transactionUndoContext'
 import { useValueVisibility, maskValue } from '../context/valueVisibility'
 import { formatCurrency, getMonthName } from '../utils/formatters'
 import { getBudgetProgress, getExpensesByCategory, getGoalProgress } from '../services/calculations'
 import { buildDashboardInsights } from '../services/dashboardInsights'
-import { getFutureMonthsForecast } from '../services/futureBills'
+import { getFutureMonthsForecast, getCreditCardDueDate } from '../services/futureBills'
+import { buildCashFlowProjection } from '../services/cashFlowProjection'
 import {
   getComparison,
   getAccumulatedCashBalance,
@@ -35,6 +37,7 @@ import GoalsWidget from '../components/dashboard/GoalsWidget'
 import PortfolioWidget from '../components/dashboard/PortfolioWidget'
 import RecentTransactions from '../components/dashboard/RecentTransactions'
 import DashboardSmartWidgets from '../components/dashboard/DashboardSmartWidgets'
+import CashFlowProjectionCard from '../components/dashboard/CashFlowProjectionCard'
 import TransactionsSmartBar from '../components/transactions/TransactionsSmartBar'
 import RecurringBills from '../components/recurring-bills/RecurringBills'
 import { Button, useFeedback, ErrorState, EyeToggleIcon } from '../components/common'
@@ -115,11 +118,14 @@ function Dashboard({ onNavigate }) {
   const { user } = useSession()
   const firstName = getFirstName(user)
   const { notify } = useFeedback()
+  const scheduleUndo = useTransactionUndo()
   const { hideValues, toggleHideValues } = useValueVisibility()
   const { month: mesSelecionado, setMonth: setMesSelecionado } = useMonth()
   const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false)
   const [busyBillId, setBusyBillId] = useState(null)
   const [showWidgets, setShowWidgets] = usePersistentState('dashboard:show-widgets', false)
+  const [todayIso] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date()))
+  const currentMonth = todayIso.slice(0, 7)
 
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -136,8 +142,8 @@ function Dashboard({ onNavigate }) {
   }, [])
 
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
-    const fromMonth = shiftMonth(mesSelecionado, -12)
-    const toMonth = shiftMonth(mesSelecionado, 2)
+    const fromMonth = [shiftMonth(mesSelecionado, -12), shiftMonth(currentMonth, -1)].sort()[0]
+    const toMonth = [shiftMonth(mesSelecionado, 2), shiftMonth(currentMonth, 4)].sort().at(-1)
     const [transactions, budgets, categories, bills, goals, investmentOverview, creditCards, invoicePayments] = await Promise.all([
       dataService.transactions.getRange(fromMonth, toMonth, { signal }),
       dataService.budgets.getAll({ signal }),
@@ -323,13 +329,20 @@ function Dashboard({ onNavigate }) {
     onNavigate?.(action.page)
   }, [handleDrillDown, mesSelecionado, onNavigate])
 
-  const handleTransactionSaved = (savedTransaction) => {
+  const handleTransactionSaved = (savedTransaction, created, wasCreated) => {
     reload()
     if (savedTransaction?.date) {
       setMesSelecionado(savedTransaction.date.slice(0, 7))
     }
-    notify('Movimentação salva com sucesso.')
+    if (wasCreated) scheduleUndo(created, created.length > 1 ? 'Compra parcelada salva.' : 'Movimentação salva.')
+    else notify('Movimentação atualizada.')
   }
+
+  useEffect(() => {
+    const refreshTransactions = () => { void reload() }
+    window.addEventListener('nx-finance:transactions-updated', refreshTransactions)
+    return () => window.removeEventListener('nx-finance:transactions-updated', refreshTransactions)
+  }, [reload])
 
   const handleToggleBill = async (bill) => {
     if (busyBillId) return
@@ -347,12 +360,8 @@ function Dashboard({ onNavigate }) {
       if (!willBePaid) {
         notify(result?.message || 'Pagamento desmarcado.', { tone: 'info' })
       } else {
-        notify(
-          result?.created
-            ? 'Pagamento registrado e despesa criada em Movimentações.'
-            : 'Pagamento já registrado; nenhuma nova despesa foi criada.',
-          { tone: 'success' }
-        )
+        if (result?.created && result.transaction) scheduleUndo(result.transaction, 'Pagamento registrado e despesa criada.')
+        else notify('Pagamento já registrado; nenhuma nova despesa foi criada.', { tone: 'success' })
       }
 
       reload()
@@ -367,6 +376,45 @@ function Dashboard({ onNavigate }) {
     () => getFutureMonthsForecast(transactions, bills, categories, mesSelecionado, 2, creditCards),
     [transactions, bills, categories, mesSelecionado, creditCards]
   )
+  const cashFlowProjection = useMemo(() => {
+    const paidInvoiceKeys = new Set(invoicePayments.map(payment => `${payment.creditCardId}:${payment.periodEnd}`))
+    const forecast = getFutureMonthsForecast(transactions, bills, categories, currentMonth, 4, creditCards, paidInvoiceKeys)
+    const events = []
+    const cardTotals = new Map()
+    const cardMap = new Map(creditCards.map(card => [card.id, card]))
+
+    for (const month of forecast) {
+      for (const item of month.items) {
+        if (item.source === 'credit-card' && item.creditCardId && item.periodEnd) {
+          const key = `${item.creditCardId}:${item.periodEnd}`
+          const current = cardTotals.get(key) || { creditCardId: item.creditCardId, periodEnd: item.periodEnd, amount: 0 }
+          current.amount += Number(item.amount) || 0
+          cardTotals.set(key, current)
+          continue
+        }
+        if (!['income', 'scheduled', 'recurring'].includes(item.source) || item.date < todayIso) continue
+        if (item.source !== 'recurring' && item.date === todayIso) continue
+        events.push({ date: item.date, amount: item.amount, type: item.source === 'income' ? 'income' : 'expense', label: item.description })
+      }
+    }
+
+    for (const invoice of cardTotals.values()) {
+      const card = cardMap.get(invoice.creditCardId)
+      const dueDate = card ? getCreditCardDueDate(invoice.periodEnd, card) : ''
+      if (dueDate >= todayIso && invoice.amount > 0) {
+        events.push({ date: dueDate, amount: invoice.amount, type: 'expense', label: `Fatura ${card.name}` })
+      }
+    }
+
+    const balanceTransactions = transactions.filter(transaction => String(transaction.date || '').slice(0, 10) <= todayIso)
+    const balancePayments = invoicePayments.filter(payment => String(payment.paidAt || `${payment.paidMonth || ''}-01`).slice(0, 10) <= todayIso)
+    return buildCashFlowProjection({
+      currentBalance: getAccumulatedCashBalance(balanceTransactions, balancePayments),
+      startDate: todayIso,
+      horizonDays: 90,
+      events
+    })
+  }, [transactions, bills, categories, currentMonth, creditCards, invoicePayments, todayIso])
   const currentMonthPendingBills = futureForecast[0]?.recurringTotal ?? 0
   const freeBalance = monthlyTotals.balance - currentMonthPendingBills
   const nextMonthForecast = futureForecast[1] ?? { total: 0, items: [] }
@@ -481,8 +529,10 @@ function Dashboard({ onNavigate }) {
         creditCards={data?.creditCards || []}
         showSavedViews={false}
         onQuickCreate={async (payload) => {
-          if (payload.installments) await dataService.transactions.createInstallments(payload.installments)
-          else await dataService.transactions.create(payload)
+          const created = payload.installments
+            ? await dataService.transactions.createInstallments(payload.installments)
+            : await dataService.transactions.create(payload)
+          scheduleUndo(created, payload.installments ? 'Compra parcelada salva.' : 'Movimentação salva.')
           await reload()
         }}
         onNotify={notify}
@@ -648,6 +698,7 @@ function Dashboard({ onNavigate }) {
             formatMoney={formatMoney}
             onNavigate={onNavigate}
           />
+          <CashFlowProjectionCard projection={cashFlowProjection} formatMoney={formatMoney} />
         </>
       )}
 

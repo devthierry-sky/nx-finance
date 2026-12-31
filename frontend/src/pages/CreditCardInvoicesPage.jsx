@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CreditCard, RefreshCw, Plus, ShoppingCart, FileText, Pencil } from 'lucide-react'
 import { apiClient } from '../services/api/apiClient'
 import { dataService } from '../services/dataService'
 import { useAsyncData } from '../hooks/useAsyncData'
 import { Button, Card, ErrorState, Input, Modal, useFeedback } from '../components/common'
 import CreditCardInvoices from '../components/settings/CreditCardInvoices'
+import CreditCardStatementImportModal from '../components/settings/CreditCardStatementImportModal'
+import { useTransactionUndo } from '../context/transactionUndoContext'
 import { TransactionFormModal } from '../components/transactions/TransactionFormModal'
 import { getCardShortLabel, getInvoicePeriodLabel, summarizeInvoices } from '../services/creditCardInvoices'
 import MonthSelector from '../components/dashboard/MonthSelector'
@@ -43,6 +45,7 @@ function dateLabel(value) {
 
 export default function CreditCardInvoicesPage({ onNavigate }) {
   const { confirm, notify } = useFeedback()
+  const scheduleUndo = useTransactionUndo()
   const [status, setStatus] = useState('all')
   const [cardFilter, setCardFilter] = useState('all')
   // Padrão: só o ciclo atual (a fatura que fecha neste mês e a aberta que
@@ -58,6 +61,8 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
   const [paymentModal, setPaymentModal] = useState(null)
   const [paymentAmountInput, setPaymentAmountInput] = useState('')
   const [submittingPayment, setSubmittingPayment] = useState(false)
+  const [showStatementImport, setShowStatementImport] = useState(false)
+  const [importingStatement, setImportingStatement] = useState(false)
   const periodTooWide = monthIndex(to) - monthIndex(from) > 36
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
     if (periodTooWide) throw new Error('O intervalo máximo para consulta é de 37 meses.')
@@ -88,6 +93,12 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
       cards: Array.isArray(cards) ? cards : []
     }
   }, [from, to])
+
+  useEffect(() => {
+    const refreshTransactions = () => { void reload() }
+    window.addEventListener('nx-finance:transactions-updated', refreshTransactions)
+    return () => window.removeEventListener('nx-finance:transactions-updated', refreshTransactions)
+  }, [reload])
 
   const invoices = data?.invoices || EMPTY_LIST
   const cards = data?.cards || EMPTY_LIST
@@ -133,7 +144,7 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
     try {
       const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
       if (remaining > 0) {
-        await dataService.transactions.create({
+        const created = await dataService.transactions.create({
           description: `Pagamento parcial fatura ${paymentModal.cardName} (${paymentModal.periodEnd})`,
           amount: payingNow,
           type: 'expense',
@@ -142,7 +153,7 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
           creditCardId: null,
           notes: `Restante da fatura: ${money(remaining)}`
         })
-        notify(`Pagamento parcial de ${money(payingNow)} lançado! Restam ${money(remaining)} na fatura.`)
+        scheduleUndo(created, `Pagamento parcial lançado: ${money(payingNow)}. Restam ${money(remaining)} na fatura.`)
       } else {
         await apiClient.patch(`/credit-cards/invoices/${paymentModal.creditCardId}/${paymentModal.periodEnd}/payment`, { paid: true })
         notify('Fatura marcada como paga.')
@@ -210,6 +221,52 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
     setPurchaseOpen(true)
   }
 
+  const importStatementItems = async ({ cardId, bank, items }) => {
+    if (!cardId || !items?.length || importingStatement) return
+    setImportingStatement(true)
+    try {
+      const sortedDates = items.map(item => item.date).sort()
+      const fromMonth = sortedDates[0].slice(0, 7)
+      const toMonth = sortedDates.at(-1).slice(0, 7)
+      const existing = await dataService.transactions.getRange(fromMonth, toMonth)
+      const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLocaleLowerCase('pt-BR')
+      const seen = new Set(existing
+        .filter(transaction => transaction.creditCardId === cardId)
+        .map(transaction => `${transaction.date}|${Math.round(Number(transaction.amount) * 100)}|${normalize(transaction.description)}`))
+      let imported = 0
+      let duplicates = 0
+      const createdTransactions = []
+      for (const item of items) {
+        const key = `${item.date}|${Math.round(Number(item.amount) * 100)}|${normalize(item.description)}`
+        if (seen.has(key)) { duplicates += 1; continue }
+        const created = await dataService.transactions.create({
+          description: item.description.slice(0, 100),
+          amount: item.amount,
+          date: item.date,
+          type: 'expense',
+          categoryId: null,
+          creditCardId: cardId,
+          notes: `Importado da fatura ${bank}`
+        })
+        createdTransactions.push(created)
+        seen.add(key)
+        imported += 1
+      }
+      setShowStatementImport(false)
+      await reload()
+      window.dispatchEvent(new CustomEvent('nx-finance:transactions-updated'))
+      const importMessage = imported
+        ? `${imported} compra(s) importada(s)${duplicates ? `; ${duplicates} duplicada(s) ignorada(s)` : ''}.`
+        : `${duplicates} compra(s) já existiam; nenhuma foi duplicada.`
+      if (createdTransactions.length) scheduleUndo(createdTransactions, importMessage)
+      else notify(importMessage, { tone: 'info' })
+    } catch (error) {
+      notify(error?.message || 'Não foi possível importar as compras da fatura.', { tone: 'error' })
+    } finally {
+      setImportingStatement(false)
+    }
+  }
+
   const clearFilters = () => {
     setStatus('all')
     setCardFilter('all')
@@ -228,6 +285,9 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
         </div>
         <div className="page-header-actions invoice-page-actions">
           <Button variant="secondary" onClick={() => void reload()} loading={loading}><RefreshCw size={16} aria-hidden="true" /> Atualizar</Button>
+          <Button variant="secondary" onClick={() => setShowStatementImport(true)} disabled={!cards.length || importingStatement}>
+            <FileText size={16} aria-hidden="true" /> Importar fatura
+          </Button>
           <Button variant="secondary" onClick={() => setShowCardForm(open => !open)} aria-expanded={showCardForm}><Plus size={16} aria-hidden="true" /> Cadastrar cartão</Button>
           <Button variant="primary" onClick={() => openPurchase()} disabled={loading || cards.length === 0} data-tour="invoice-new-purchase" title={cards.length === 0 ? 'Cadastre um cartão antes de lançar uma compra nele' : 'Lançar uma despesa já vinculada a um cartão'}>
             <ShoppingCart size={16} aria-hidden="true" /> Nova compra no cartão
@@ -407,7 +467,11 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
         onClose={() => setPurchaseOpen(false)}
         defaultType="expense"
         defaultCreditCardId={purchaseCardId}
-        onSaved={async () => { setPurchaseOpen(false); await reload() }}
+        onSaved={async (saved, created, wasCreated) => {
+          setPurchaseOpen(false)
+          if (wasCreated) scheduleUndo(created, created.length > 1 ? 'Compra parcelada salva.' : 'Compra no cartão salva.')
+          await reload()
+        }}
       />
 
       <Modal
@@ -464,6 +528,13 @@ export default function CreditCardInvoicesPage({ onNavigate }) {
           )
         })()}
       </Modal>
+      <CreditCardStatementImportModal
+        isOpen={showStatementImport}
+        onClose={() => { if (!importingStatement) setShowStatementImport(false) }}
+        cards={cards}
+        onImport={importStatementItems}
+        importing={importingStatement}
+      />
     </section>
   )
 }

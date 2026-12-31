@@ -33,6 +33,18 @@ function Toast({ toast, onDismiss }) {
     >
       <Icon className="toast-icon" size={18} strokeWidth={2} aria-hidden="true" />
       <p className="toast-message">{toast.message}</p>
+      {toast.actionLabel && (
+        <button
+          type="button"
+          className="toast-action"
+          onClick={() => {
+            toast.onAction?.()
+            onDismiss(toast.id)
+          }}
+        >
+          {toast.actionLabel}
+        </button>
+      )}
       <button
         type="button"
         className="toast-close"
@@ -73,7 +85,9 @@ export function FeedbackProvider({ children }) {
         id,
         message,
         tone: options.tone || 'success',
-        duration: options.duration ?? 4000
+        duration: options.duration ?? 4000,
+        actionLabel: options.actionLabel || null,
+        onAction: options.onAction
       }
     ])
   }, [])

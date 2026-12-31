@@ -39,3 +39,7 @@ export async function requestAlertPermission(notificationApi = globalThis.Notifi
   }
   return notificationApi.requestPermission()
 }
+
+export function getAlertReferenceDate(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(now)
+}

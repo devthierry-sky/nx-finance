@@ -64,15 +64,20 @@ export function parseBankInvoiceText(text, { year = new Date().getUTCFullYear() 
       date = `${year}-${m}-${d}`
     }
     if (!date) continue
+    const parsedDate = new Date(`${date}T00:00:00.000Z`)
+    if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) continue
 
     const instMatch = installmentRegex.exec(rawDesc.trim())
     const installment = instMatch
       ? { current: Number(instMatch[1]), total: Number(instMatch[2]) }
       : null
+    const baseDescription = installment
+      ? rawDesc.trim().replace(installmentRegex, '').trim()
+      : rawDesc.trim()
 
     items.push({
       date,
-      description: rawDesc.trim(),
+      description: installment ? `${baseDescription} (${installment.current}/${installment.total})` : baseDescription,
       amount,
       installment
     })

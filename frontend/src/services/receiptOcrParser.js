@@ -30,6 +30,10 @@ export function extractReceiptFields(rawText) {
     const isoMatch = /\b(\d{4}-\d{2}-\d{2})\b/.exec(text)
     if (isoMatch) date = isoMatch[1]
   }
+  if (date) {
+    const parsedDate = new Date(`${date}T00:00:00.000Z`)
+    if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) date = null
+  }
 
   // 2. Valor total: prioriza linhas com "total" / "valor pago"
   let amount = null

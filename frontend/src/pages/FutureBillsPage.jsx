@@ -73,7 +73,11 @@ function FutureBillsPage({ onNavigate }) {
   useEffect(() => {
     const refreshInvoices = () => { void reload() }
     window.addEventListener('nx-finance:invoice-payments-updated', refreshInvoices)
-    return () => window.removeEventListener('nx-finance:invoice-payments-updated', refreshInvoices)
+    window.addEventListener('nx-finance:transactions-updated', refreshInvoices)
+    return () => {
+      window.removeEventListener('nx-finance:invoice-payments-updated', refreshInvoices)
+      window.removeEventListener('nx-finance:transactions-updated', refreshInvoices)
+    }
   }, [reload])
 
   const transactions = data?.transactions ?? EMPTY_DATA.transactions

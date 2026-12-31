@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CalendarClock, Check, Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import { dataService } from '../../services/dataService'
 import { getNextOccurrenceForBill, getUpcomingOccurrences } from '../../services/recurringOccurrences'
@@ -19,6 +19,7 @@ import {
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { shiftMonth } from '../../services/dashboardSummary'
 import { getCardShortLabel } from '../../services/creditCardInvoices'
+import { useTransactionUndo } from '../../context/transactionUndoContext'
 import '../../App.css'
 
 const FREQUENCIES = [
@@ -81,6 +82,8 @@ function createEmptyForm() {
 
 function RecurringBillsPage() {
   const { confirm, notify } = useFeedback()
+  const scheduleUndo = useTransactionUndo()
+
   const { data, loading, error, reload } = useAsyncData(async ({ signal }) => {
     const monthStart = getMonthStartString()
     const startMonth = monthStart.slice(0, 7)
@@ -107,6 +110,11 @@ function RecurringBillsPage() {
       upcomingOccurrences: getUpcomingOccurrences(bills, transactions, 60, monthStart)
     }
   }, [])
+  useEffect(() => {
+    const refreshTransactions = () => { void reload() }
+    window.addEventListener('nx-finance:transactions-updated', refreshTransactions)
+    return () => window.removeEventListener('nx-finance:transactions-updated', refreshTransactions)
+  }, [reload])
   const bills = data?.bills ?? EMPTY_DATA.bills
   const categories = data?.categories ?? EMPTY_DATA.categories
   const creditCards = data?.creditCards ?? EMPTY_DATA.creditCards
@@ -280,9 +288,8 @@ function RecurringBillsPage() {
             tone: 'info'
           })
         } else if (result.created) {
-          notify('Pagamento registrado e despesa criada em Movimentações.', {
-            tone: 'success'
-          })
+          if (result.transaction) scheduleUndo(result.transaction, 'Pagamento registrado e despesa criada.')
+          else notify('Pagamento registrado e despesa criada em Movimentações.', { tone: 'success' })
         } else {
           notify('Pagamento já estava registrado; nenhuma nova despesa foi criada.', {
             tone: 'success'

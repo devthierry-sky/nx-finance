@@ -13,7 +13,8 @@ import {
   useFeedback,
   TableSkeleton,
   ErrorState,
-  CopyStateIcon
+  CopyStateIcon,
+  Modal
 } from '../components/common'
 import { TransactionFormModal } from '../components/transactions/TransactionFormModal'
 import { ExcelExportModal } from '../components/transactions/ExcelExportModal'
@@ -24,7 +25,9 @@ import TransactionsSmartBar from '../components/transactions/TransactionsSmartBa
 import { useAsyncData } from '../hooks/useAsyncData'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { useMonth } from '../context/monthState'
+import { useTransactionUndo } from '../context/transactionUndoContext'
 import { parseCsvStatement, parseOfxStatement } from '../services/statementImport'
+import { extractReceiptFields } from '../services/receiptOcrParser'
 import '../App.css'
 
 const EMPTY_DATA = { transactions: [], categories: [], total: 0, totalPages: 0, page: 1 }
@@ -32,6 +35,7 @@ const EMPTY_CARDS = []
 
 function Transactions({ onNavigate }) {
   const { confirm, notify } = useFeedback()
+  const scheduleUndo = useTransactionUndo()
   const { hideValues } = useValueVisibility()
   const [filters, setFilters] = usePersistentState('transactions:filters', createDefaultFilters)
   const { month, setMonth } = useMonth()
@@ -66,6 +70,16 @@ function Transactions({ onNavigate }) {
   const [importCreditCardId, setImportCreditCardId] = useState('')
   const csvInputRef = useRef(null)
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
+  const [receiptOpen, setReceiptOpen] = useState(false)
+  const [receiptText, setReceiptText] = useState('')
+  const [receiptPrefill, setReceiptPrefill] = useState(null)
+  const receiptFields = useMemo(() => extractReceiptFields(receiptText), [receiptText])
+
+  useEffect(() => {
+    const refreshTransactions = () => { void reload() }
+    window.addEventListener('nx-finance:transactions-updated', refreshTransactions)
+    return () => window.removeEventListener('nx-finance:transactions-updated', refreshTransactions)
+  }, [reload])
 
   const loadData = reload
 
@@ -309,6 +323,7 @@ function Transactions({ onNavigate }) {
       const seen = new Set(transactions.map(transaction => `${transaction.date}|${Number(transaction.amount).toFixed(2)}|${transaction.description.trim().toLowerCase()}`))
       let imported = 0
       let duplicates = 0
+      const createdTransactions = []
 
       for (const row of rows) {
         const type = row.amount < 0 ? 'expense' : 'income'
@@ -317,7 +332,7 @@ function Transactions({ onNavigate }) {
         const defaultCat = categories.find(c => c.type === type)
         if (!defaultCat) continue
 
-        await dataService.transactions.create({
+        const created = await dataService.transactions.create({
           description: row.description.slice(0, 100),
           amount: Math.abs(row.amount),
           type,
@@ -327,13 +342,15 @@ function Transactions({ onNavigate }) {
           notes: `Importado via ${extension}${row.reference ? ` · FITID ${row.reference}` : ''}`
         })
         seen.add(fingerprint)
+        createdTransactions.push(created)
         imported += 1
       }
 
-      notify(
-        imported > 0 ? `${imported} movimentação(ões) importada(s) de ${extension}${duplicates ? `; ${duplicates} duplicada(s) ignorada(s)` : ''}.` : duplicates ? `${duplicates} movimentação(ões) duplicadas foram ignoradas.` : `Nenhuma linha válida encontrada no ${extension}.`,
-        { tone: imported > 0 ? 'success' : 'warning' }
-      )
+      const importMessage = imported > 0
+        ? `${imported} movimentação(ões) importada(s) de ${extension}${duplicates ? `; ${duplicates} duplicada(s) ignorada(s)` : ''}.`
+        : duplicates ? `${duplicates} movimentação(ões) duplicadas foram ignoradas.` : `Nenhuma linha válida encontrada no ${extension}.`
+      if (createdTransactions.length) scheduleUndo(createdTransactions, importMessage)
+      else notify(importMessage, { tone: 'warning' })
       if (imported > 0) reload()
     } catch (err) {
       notify(err?.message || 'Erro ao importar CSV.', { tone: 'error' })
@@ -343,6 +360,7 @@ function Transactions({ onNavigate }) {
   }
 
   const handleOpenModal = (transaction = null) => {
+    setReceiptPrefill(null)
     setEditingTransaction(transaction)
     setIsModalOpen(true)
   }
@@ -350,6 +368,7 @@ function Transactions({ onNavigate }) {
   const handleCloseModal = () => {
     setIsModalOpen(false)
     setEditingTransaction(null)
+    setReceiptPrefill(null)
   }
 
   const handleDelete = async (transaction) => {
@@ -433,6 +452,9 @@ function Transactions({ onNavigate }) {
             <Upload size={15} aria-hidden="true" />
             {isImportingCsv ? 'Importando...' : 'Importar planilha'}
           </Button>
+          <Button variant="secondary" size="sm" onClick={() => setReceiptOpen(true)}>
+            <FileText size={15} aria-hidden="true" /> Ler recibo
+          </Button>
           {selectedIds.size > 0 && (
             <Button
               variant="danger"
@@ -488,8 +510,10 @@ function Transactions({ onNavigate }) {
           setPage(1)
         }}
         onQuickCreate={async (payload) => {
-          if (payload.installments) await dataService.transactions.createInstallments(payload.installments)
-          else await dataService.transactions.create(payload)
+          const created = payload.installments
+            ? await dataService.transactions.createInstallments(payload.installments)
+            : await dataService.transactions.create(payload)
+          scheduleUndo(created, payload.installments ? 'Compra parcelada salva.' : 'Movimentação salva.')
           await reload()
         }}
         onNotify={notify}
@@ -940,11 +964,73 @@ function Transactions({ onNavigate }) {
         onClose={handleCloseModal}
         onNavigateToCards={() => { handleCloseModal(); onNavigate?.('credit-card-invoices') }}
         transaction={editingTransaction}
-        onSaved={(saved) => {
+        initialValues={editingTransaction ? null : receiptPrefill}
+        onSaved={(saved, created, wasCreated) => {
           if (saved?.date) setMonth(saved.date.slice(0, 7))
+          if (wasCreated) scheduleUndo(created, created.length > 1 ? 'Compra parcelada salva.' : 'Movimentação salva.')
+          setReceiptPrefill(null)
           loadData()
         }}
       />
+
+      <Modal isOpen={receiptOpen} onClose={() => setReceiptOpen(false)} title="Preencher pelo recibo" size="md">
+        <div style={{ display: 'grid', gap: '14px' }}>
+          <p className="form-hint" style={{ margin: 0 }}>
+            Cole o texto reconhecido do recibo ou de um PDF. Revise os campos no formulário antes de salvar.
+          </p>
+          <label style={{ display: 'grid', gap: '6px' }}>
+            <span className="form-label">Texto do recibo</span>
+            <textarea
+              className="form-textarea"
+              rows={8}
+              value={receiptText}
+              onChange={event => setReceiptText(event.target.value)}
+              placeholder={'Ex.: Mercado Central\nData: 30/12/2026\nTotal a pagar R$ 58,34'}
+            />
+          </label>
+          <label style={{ display: 'grid', gap: '6px' }}>
+            <span className="form-label">Ou carregar um arquivo de texto</span>
+            <input
+              className="form-input"
+              type="file"
+              accept=".txt,text/plain"
+              onChange={async event => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (file) setReceiptText(await file.text())
+              }}
+            />
+          </label>
+          <Card style={{ padding: '12px 14px', display: 'grid', gap: '6px' }}>
+            <strong>Prévia encontrada</strong>
+            <span>Estabelecimento: {receiptFields.merchant || 'não identificado'}</span>
+            <span>Valor: {receiptFields.amount ? formatCurrency(receiptFields.amount) : 'não identificado'}</span>
+            <span>Data: {receiptFields.date ? formatDate(receiptFields.date) : 'não identificada'}</span>
+          </Card>
+          <div className="card-footer">
+            <Button variant="secondary" onClick={() => setReceiptOpen(false)}>Cancelar</Button>
+            <Button
+              variant="primary"
+              disabled={!receiptFields.amount}
+              onClick={() => {
+                const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+                setEditingTransaction(null)
+                setReceiptPrefill({
+                  description: receiptFields.merchant || 'Compra via recibo',
+                  amount: String(receiptFields.amount),
+                  date: receiptFields.date || today,
+                  type: 'expense',
+                  categoryId: ''
+                })
+                setReceiptOpen(false)
+                setIsModalOpen(true)
+              }}
+            >
+              Revisar lançamento
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       {attachmentsTransaction && <TransactionAttachmentsModal transaction={attachmentsTransaction} onClose={() => setAttachmentsTransaction(null)} />}
 

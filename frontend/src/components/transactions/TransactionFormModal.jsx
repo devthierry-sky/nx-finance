@@ -64,6 +64,7 @@ export function TransactionFormModal({
   onSaved,
   defaultType = 'expense',
   defaultCreditCardId = '',
+  initialValues = null,
   onNavigateToCards
 }) {
   if (!isOpen) return null
@@ -74,6 +75,7 @@ export function TransactionFormModal({
       onSaved={onSaved}
       defaultType={defaultType}
       defaultCreditCardId={defaultCreditCardId}
+      initialValues={initialValues}
       onNavigateToCards={onNavigateToCards}
     />
   )
@@ -85,6 +87,7 @@ function TransactionFormContent({
   onSaved,
   defaultType = 'expense',
   defaultCreditCardId = '',
+  initialValues = null,
   onNavigateToCards
 }) {
   const [categories, setCategories] = useState([])
@@ -92,7 +95,7 @@ function TransactionFormContent({
   const [categoriesLoading, setCategoriesLoading] = useState(true)
   const [creditCardsLoading, setCreditCardsLoading] = useState(true)
   const [formData, setFormData] = useState(() =>
-    transaction ? formFromTransaction(transaction) : createEmptyForm(defaultType, defaultCreditCardId)
+    transaction ? formFromTransaction(transaction) : { ...createEmptyForm(defaultType, defaultCreditCardId), ...(initialValues || {}) }
   )
   const [errors, setErrors] = useState({})
   const [submitError, setSubmitError] = useState('')
@@ -173,22 +176,25 @@ function TransactionFormContent({
 
     try {
       let savedTransaction
+      let createdTransactions
       if (transaction?.id) {
         savedTransaction = await dataService.transactions.update(transaction.id, transactionData)
+        createdTransactions = [savedTransaction]
       } else if (installmentDates.length > 1) {
-        const created = await dataService.transactions.createInstallments(
+        createdTransactions = await dataService.transactions.createInstallments(
           installmentDates.map((date, index) => ({
             ...transactionData,
             description: formatInstallmentDescription(baseDescription, index, installmentDates.length),
             date
           }))
         )
-        savedTransaction = created[0]
+        savedTransaction = createdTransactions[0]
       } else {
         savedTransaction = await dataService.transactions.create(transactionData)
+        createdTransactions = [savedTransaction]
       }
 
-      onSaved?.(savedTransaction)
+      onSaved?.(savedTransaction, createdTransactions, !transaction?.id)
       onClose?.()
     } catch (error) {
       // Mantém o formulário aberto e os dados preenchidos em caso de falha.

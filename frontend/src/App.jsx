@@ -5,6 +5,8 @@ import { FeedbackProvider, ErrorBoundary } from './components/common'
 import { NxBrandLogo } from './components/common/NxBrandLogo'
 import { ValueVisibilityProvider } from './context/ValueVisibilityContext'
 import { MonthProvider } from './context/MonthContext'
+import { TransactionUndoProvider } from './context/TransactionUndoContext.jsx'
+import DueDateAlertsRuntime from './components/settings/DueDateAlertsRuntime'
 import { useSession } from './context/sessionState.js'
 import PageContent from './pages/PageContent'
 import { apiClient } from './services/api/apiClient.js'
@@ -32,12 +34,15 @@ function AppShell() {
   return (
     <FeedbackProvider>
       <ValueVisibilityProvider>
+        <DueDateAlertsRuntime />
         <MonthProvider>
-          <MainLayout activePage={activePage} onNavigate={setActivePage}>
-            <ErrorBoundary key={activePage}>
-              <PageContent activePage={activePage} onNavigate={setActivePage} />
-            </ErrorBoundary>
-          </MainLayout>
+          <TransactionUndoProvider>
+            <MainLayout activePage={activePage} onNavigate={setActivePage}>
+              <ErrorBoundary key={activePage}>
+                <PageContent activePage={activePage} onNavigate={setActivePage} />
+              </ErrorBoundary>
+            </MainLayout>
+          </TransactionUndoProvider>
         </MonthProvider>
       </ValueVisibilityProvider>
     </FeedbackProvider>

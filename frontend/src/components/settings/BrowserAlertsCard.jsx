@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Bell } from 'lucide-react'
 import {
   isBrowserNotificationSupported,
@@ -14,7 +14,15 @@ function BrowserAlertsCard() {
   const handleEnable = async () => {
     const result = await requestAlertPermission()
     setPermission(result)
+    if (result === 'granted') window.dispatchEvent(new Event('nx-finance:alerts-permission-updated'))
   }
+
+  useEffect(() => {
+    if (!supported) return undefined
+    const sync = () => setPermission(globalThis.Notification.permission)
+    window.addEventListener('nx-finance:alerts-permission-updated', sync)
+    return () => window.removeEventListener('nx-finance:alerts-permission-updated', sync)
+  }, [supported])
 
   return (
     <section className="section" aria-label="Alertas de vencimento no navegador">
@@ -24,7 +32,7 @@ function BrowserAlertsCard() {
           <Bell size={18} aria-hidden="true" style={{ opacity: 0.75, flexShrink: 0 }} />
         </div>
         <p className="form-hint" style={{ marginTop: '0.5rem' }}>
-          Receba avisos locais quando uma fatura ou conta recorrente vencer no dia seguinte.
+          O app verifica vencimentos ao abrir, ao voltar para esta aba e a cada 30 minutos enquanto estiver aberto. O navegador precisa continuar aberto para enviar os avisos.
         </p>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
           {permission === 'granted' ? (
